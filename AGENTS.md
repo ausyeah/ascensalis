@@ -9,6 +9,17 @@
 
 ## 硬性规则（违反即返工）
 
+0. **模拟器一律用 MuMu Player**（用户 2026-12-23 明确要求）：
+   - **不要**启动 Android Studio 的 AVD——原 `ascend35` 已删除，不要再重建。
+   - MuMu 自带**搜狗输入法**，用户可以直接打中文（AVD 只能靠 ADBKeyboard 注入，很别扭）。
+   - ```powershell
+     $adb = "C:\Program Files\Netease\MuMu\nx_main\adb.exe"
+     $dev = "127.0.0.1:16384"
+     & "C:\Program Files\Netease\MuMu\nx_main\MuMuManager.exe" control --vmindex 0 launch   # 启动
+     & $adb connect 127.0.0.1:16384
+     & $adb -s $dev install -r app/build/outputs/apk/debug/app-debug.apk
+     ```
+   - 完整手册（含竖屏切换、HOME 键失效、截图尺寸）见 [`docs/HANDOFF.md`](docs/HANDOFF.md) §3「模拟器」。
 1. **密钥安全**：`local.properties` 已在 `.gitignore`，任何 API Key 不得进入 git 历史、不得硬编码进 release 构建；CI 从 GitHub Secrets 读取 Key。debug 构建从 `local.properties` 读预填值（见 PRD 3.2）。
 2. 技术栈严格按 PRD 第 2 节：Kotlin + Compose + Room + Retrofit/OkHttp + kotlinx.serialization + CameraX + 系统 PdfDocument。**不得擅自替换**（如用 org.json 替代序列化、用第三方 PDF 库替代 PdfDocument、用 uCrop 替代自研裁剪）。
 3. **每完成一个可运行增量**，执行：

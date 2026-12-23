@@ -1,7 +1,10 @@
 # Ascensalis 交接上下文（v0.0.159 已发布，写给下一个接手的 agent）
 
 > 读完这一份即可继续工作，不需要回看历史会话。
-> 更新时间：2026-12-23。v0.0.159 已发布（CI 绿，签名 APK 已挂 Release）；同日按用户定稿把桌面图标定为「白底 + A 字形山峰」，并修掉番茄钟通知栏的空心方块图标。
+> 更新时间：2026-12-23。v0.0.159 已发布（CI 绿，签名 APK 已挂 Release）；同日按用户定稿把桌面图标定为「水墨山峰」，并修掉番茄钟通知栏的空心方块图标。
+>
+> **⚠ 模拟器一律用 MuMu Player**（用户 2026-12-23 明确要求）：自带搜狗输入法、用户能直接打中文。
+> 原 AVD `ascend35` 已删除，**不要重建**。完整手册见本文 §3。
 > 产品全景见 [`PRODUCT.md`](PRODUCT.md)，逐版本记录见 [`CHANGELOG.md`](CHANGELOG.md)，设计取舍见 [`DECISIONS.md`](DECISIONS.md)。
 
 ---
@@ -34,32 +37,55 @@
 # 当前基线：1928 用例，仅 13 个已知 layoutlib 截图基线失败（UiScreenshotTest×4、LazyReverseGeometryTest×5、SettingsLayoutScreenshotTest×4）——这是「全部通过」的定义
 ```
 
-### 模拟器（完整操作手册）
-- AVD `ascend35`（API 35, x86_64, pixel_6）；启动后 serial `emulator-5554`；app 包名 `com.mistakebook`
-- **`hw.keyboard = yes`** 已开（PC 键盘直通，拼音组合可用）
-- 中文输入法 **fcitx5**（`org.fcitx.fcitx5.android/.input.FcitxInputMethodService`，默认）+ **ADBKeyboard**（`com.android.adbkeyboard/.AdbIME`，自动化注入中文）；两个 APK 在 `local/tools/`
-- 模拟器偶发崩溃（WHPX，本会话两次）：`adb devices` 空了就重启，数据不丢
+### 模拟器：**MuMu Player**（唯一指定的模拟器，2026-12 起）
 
-**怎么操作（按宿主能力二选一）**：
+> **用户 2026-12-23 明确要求**：一律用 MuMu，不要再起 Android Studio 的 AVD。
+> 原 AVD `ascend35` 已删除（释放约 5.5GB）。
+> 理由：MuMu 自带**搜狗输入法（锤子版）**——用户可以直接打中文，
+> 不用像 AVD 那样靠 ADBKeyboard 注入。
 
-A. 宿主有 android-emulator MCP 插件（本会话用的就是它）：
-   - `android_start_emulator(ascend35)`——MCP 调用 30s 会超时，**属正常**，另开轮询 `adb shell getprop sys.boot_completed` 等 `1`
-   - `android_build_and_run(projectDir, avd)` 一步到位（也可能超时，失败就手动 assembleDebug + install）
-   - `android_install_app(apkPath)` / `android_screenshot` / `android_launch_app(com.mistakebook)`
-   - UI 自动化：`android_ui_describe`（元素树）、`android_ui_resolve("文本")`（拿准确坐标）、`android_ui_tap(x,y)`——**别用缩略图坐标盲点**（截图有缩放，×1.2/×2.4 踩过多次）
+- **管理工具**：`C:/Program Files/Netease/MuMu/nx_main/MuMuManager.exe`
+  - `control --vmindex 0 launch` / `shutdown` / `restart`
+  - `info --vmindex 0` 看状态（`is_android_started`）
+- **adb**：`C:/Program Files/Netease/MuMu/nx_main/adb.exe`（**用 MuMu 自带的这份**，
+  不要用 SDK 里的——两边的 server 会打架）
+  - 连接：`adb connect 127.0.0.1:16384`（端口来自
+    `vms/MuMuPlayer-15.0-0/configs/vm_config.json` 的 `nat.port_forward.adb.host_port`）
+  - 之后所有命令都带 `-s 127.0.0.1:16384`
+- **实例**：index `0`，Android 15，机型伪装 **vivo S18 Pro**（`V2344A`），
+  内存 6GB / CPU 6 核 / GPU Adreno 740
+- **launcher**：`app.lawnchair`（AOSP 官方 Lawnchair，不是国产 launcher）——
+  所以图标蒙版行为与 AOSP 一致
+- **分辨率**：默认横屏 2560×1440。**要竖屏**先切：
+  ```
+  adb -s 127.0.0.1:16384 shell settings put system accelerometer_rotation 0
+  adb -s 127.0.0.1:16384 shell settings put system user_rotation 0
+  ```
+- **中文输入法**：`com.sohu.inputmethod.sogou.chuizi`（默认已配好，用户直接打中文；
+  **不需要** ADBKeyboard 注入那套）
+- app 包名 `com.mistakebook`
 
-B. 纯 adb（任何宿主都能跑，SDK 在 `C:/Users/26315/AppData/Local/Android/Sdk/platform-tools/adb.exe`）：
-   ```
-   emulator -avd ascend35 &                     # 启动（或 Android Studio Device Manager）
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   adb exec-out screencap -p > shot.png          # 截图
-   adb shell input tap <x> <y> / input swipe ... / input keyevent 4(BACK) 3(HOME) 111(ESC)
-   adb shell am start -n com.mistakebook/.ui.settings.SettingsActivity
-   adb shell "logcat -d -t N"                    # 看日志（okhttp 行有每次网络调用）
-   adb root + adb pull /data/data/com.mistakebook/...   # root 读写私有数据
-   ```
-- **UI 自动化要领**：导航别盲点坐标——先 `ui_describe`/`ui_resolve` 拿目标文本的真实坐标再 tap；中文注入 = `ime set com.android.adbkeyboard/.AdbIME` → `am broadcast -a ADB_INPUT_TEXT --es msg '中文'` → 用完切回 fcitx5；发消息类 tap 常因键盘顶起布局偏移，tap 前先截图确认目标位置
-- 宿主机 shell 是 Git Bash：**adb 的远程路径**要 `MSYS_NO_PATHCONV=1` 或双斜杠，本地路径用 `C:/` 形式；heredoc 吃反斜杠（写脚本用 Write 工具）
+**常用命令**：
+```powershell
+$adb = "C:\Program Files\Netease\MuMu\nx_main\adb.exe"
+$dev = "127.0.0.1:16384"
+
+& $adb connect 127.0.0.1:16384
+& $adb -s $dev install -r app/build/outputs/apk/debug/app-debug.apk
+& $adb -s $dev shell am start -n com.mistakebook/.MainActivity
+& $adb -s $dev shell screencap -p /sdcard/s.png
+& $adb -s $dev pull /sdcard/s.png .\shot.png
+& $adb -s $dev shell input tap <x> <y>
+& $adb -s $dev shell input swipe <x1> <y1> <x2> <y2> <ms>
+& $adb -s $dev shell "logcat -d -t 200"
+```
+
+**MuMu 的坑**：
+- `keyevent 3`（HOME）**不回桌面**——应用会把它吃掉。用
+  `am start -a android.intent.action.MAIN -c android.intent.category.HOME` 回桌面。
+- 截图是 1440×2560（竖屏后），坐标按这个算，别拿缩略图坐标盲点。
+- 「添加到桌面」首次启动会弹「要发送到桌面吗？」，点「允许」。
+- MuMu 是**全新实例**，没有旧数据（测试要用旧数据得自己造）。
 
 ### 网络（用户长期挂 VPN 的场景）
 - 宿主机系统代理 `127.0.0.1:7900`（curl 加 `--proxy http://127.0.0.1:7900 --ssl-no-revoke`）；环境变量里的 `HTTPS_PROXY=127.0.0.1:7897` **是坏的**——git push / API 调用显式 `-c http.proxy=http://127.0.0.1:7900`
