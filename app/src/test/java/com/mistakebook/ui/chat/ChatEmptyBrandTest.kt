@@ -33,7 +33,7 @@ class ChatEmptyBrandTest {
                 File("app/src/main/res/drawable/ic_app_mark.xml").exists()
         )
         assertTrue(
-            "桌面图标前景必须是同一枚山的白标版本",
+            "桌面图标前景必须存在（白底 A 字形山峰）",
             File("src/main/res/drawable-nodpi/ic_launcher_foreground.png").exists()
         )
     }

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#F3F0EB</color>
+    <!-- 桌面图标底色（v0.0.159 起固定纯白）。
+         之前跟着主题在奶油/炭黑之间切，用户反馈「这样就不用担心图标的问题了」：
+         底色恒定 → launcher 无论用什么蒙版裁，露出来的都是同一个白，
+         不会再出现「米色方块里嵌一张风景照」这种框中框。 -->
+    <color name="ic_launcher_background">#FFFFFFFF</color>
     <!-- 启动窗口底色与 Compose 画布同值（#FCFCFC）：冷启动第一帧不跳色 -->
     <color name="window_background">#FFFCFCFC</color>
     <color name="brand">#FF1B4ED8</color>

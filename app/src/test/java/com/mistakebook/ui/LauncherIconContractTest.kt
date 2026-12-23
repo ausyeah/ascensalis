@@ -8,7 +8,7 @@ import java.io.RandomAccessFile
 import java.util.zip.Inflater
 
 /**
- * 图标契约（v0.0.158）。
+ * 图标契约（v0.0.159）。
  *
  * ## 为什么要有这个测试
  *
@@ -21,10 +21,11 @@ import java.util.zip.Inflater
  *   于是蒙版变成一块实心方块——通知栏里显示成空心方块。
  *   同样不报错，只是认不出是谁在响。
  *
- * 所以钉死两条规则：
- * 1. 自适应图标前景必须是**框内的山景**（不含 3D 银框），且铺满遮罩视窗
+ * 所以钉死这几条规则：
+ * 1. 自适应图标前景必须是**纯黑剪影**（不含银灰中间调），居中、不越界
  *    ——用像素实测，而不是只断言「文件存在」。
- * 2. 通知小图标必须是**纯剪影矢量**，不许再用位图前景。
+ * 2. 桌面底色固定纯白，明暗一致（用户定稿「白底图标」）。
+ * 3. 通知小图标必须是**纯剪影矢量**，不许再用位图前景，且剪影必须连通。
  */
 class LauncherIconContractTest {
 
@@ -73,7 +74,7 @@ class LauncherIconContractTest {
     fun `自适应图标前景必须居中且留足安全边`() {
         // 前景是 432×432 画布（108dp @4x），内容放在中央 288×288（72dp）视窗里。
         //
-        // v0.0.158 起前景换成了「纯黑山峰剪影」——它**故意**不铺满：
+        // v0.0.159 起前景是「白底 A 字形山峰」——它**故意**不铺满：
         // 自适应图标的蒙版会再裁一次，铺满会被切成一块糊。
         // 所以这里钉的是「居中 + 不越界 + 有主体」三件事。
         val fg = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")
@@ -107,7 +108,6 @@ class LauncherIconContractTest {
         )
 
         // 视觉居中：内容包围盒的中心要落在画布中心附近。
-        // 山体下重，所以允许少量下偏。
         val cx = (minX + maxX) / 2.0
         val cy = (minY + maxY) / 2.0
         assertTrue("主体水平没居中（中心 $cx）", kotlin.math.abs(cx - 216) <= 12)
@@ -115,14 +115,13 @@ class LauncherIconContractTest {
     }
 
     @Test
-    fun `自适应图标前景不该含银框的中间调边`() {
+    fun `自适应图标前景是纯黑剪影不该有中间调`() {
         // 旧版前景是把「3D 银框徽章」整幅塞进去，launcher 再裁一次，
         // 桌面上显示成「框中框」。
         //
-        // v0.0.158 起前景是**纯黑白剪影**（黑墨山峰 + 留白），
-        // 只有黑与白两档，没有银灰中间调。
-        // 判据：前景里「银灰（亮度 120~225）」的像素必须极少——
-        // 剪影里一个都不该有。
+        // v0.0.159 起前景是**纯黑 A 字形**（黑墨 + 透明），
+        // 只有黑与透明两档，没有银灰中间调。
+        // 判据：前景里「银灰（亮度 120~225）」的像素必须极少。
         val png = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
         val solid = png.pixels.filter { it.a > 128 }
         assertTrue("前景必须有实心像素", solid.isNotEmpty())
@@ -133,6 +132,42 @@ class LauncherIconContractTest {
             "前景不该有银灰中间调像素（占比 $ratio），" +
                 "说明带框的旧素材还在，桌面上会显示成「框中框」",
             ratio < 0.05
+        )
+    }
+
+    @Test
+    fun `桌面图标底色固定纯白不跟主题走`() {
+        // 用户定稿「白底图标」：底色恒定 → launcher 无论用什么蒙版裁，
+        // 露出来的都是同一个白，不会再出现「米色方块里嵌一张风景照」。
+        // 底色一旦跟着夜间变炭黑，白底就没了。
+        for (path in listOf(
+            "src/main/res/values/colors.xml",
+            "src/main/res/values-night/colors.xml"
+        )) {
+            val src = readSource(path)
+            assertTrue(
+                "$path 的桌面底色必须固定纯白",
+                src.contains("<color name=\"ic_launcher_background\">#FFFFFFFF</color>")
+            )
+        }
+    }
+
+    @Test
+    fun `明暗两版前景内容一致`() {
+        // 白底固定 → 两版前景都是「黑 A」，不该再有差异。
+        // 若哪天要改回跟随主题，这里会先报错提醒同步改断言。
+        val day = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
+        val night = readPng("src/main/res/drawable-night/ic_launcher_foreground.png")!!
+
+        val daySolid = day.pixels.filter { it.a > 128 }
+        val nightSolid = night.pixels.filter { it.a > 128 }
+        assertTrue("两版实心像素数应一致", daySolid.size == nightSolid.size)
+
+        val dayLum = daySolid.sumOf { it.lum } / daySolid.size
+        val nightLum = nightSolid.sumOf { it.lum } / nightSolid.size
+        assertTrue(
+            "两版前景亮度应一致（深色版不该反相，白天 $dayLum vs 夜 $nightLum）",
+            kotlin.math.abs(dayLum - nightLum) < 4
         )
     }
 

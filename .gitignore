@@ -18,6 +18,10 @@ signing.properties
 secrets.properties
 secrets.xml
 
+# Python 工具脚本的字节码缓存（scripts/ 下的图标生成脚本）
+__pycache__/
+*.pyc
+
 # ============================================================
 # Android / Gradle 构建产物
 # ============================================================

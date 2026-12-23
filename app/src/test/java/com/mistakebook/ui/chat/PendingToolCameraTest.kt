@@ -73,28 +73,30 @@ class PendingToolCameraTest {
     }
 
     @Test
-    fun `桌面图标是山岳徽章且明暗两版随主题切换`() {
-        // v0.0.122（用户定稿）：桌面图标整体换成手作的山岳徽章——
-        // 自适应图标前景是徽章位图（缩到安全区居中），背景取徽章自身的
-        // 底色（浅色奶油 / 深色炭黑，values-night 切换）；前景在
-        // drawable-night 里有深色版，系统夜间模式跟着换。
+    fun `桌面图标是白底 A 字形山峰且明暗两版都在`() {
+        // v0.0.159（用户定稿）：桌面图标换成「白底 + A 字形山峰」——
+        // 底色固定纯白（明暗一致），前景是几何绘制的黑色 A。
+        //
+        // 为什么底色固定不跟主题走：底色一旦跟着夜间变，夜里桌面又变成
+        // 炭黑底，用户要的「白底图标」就没了。底色恒定 → launcher
+        // 无论用什么蒙版裁，露出来的都是同一个白。
         val colors = readSource("src/main/res/values/colors.xml")
         assertTrue(
-            "浅色桌面背景必须取徽章奶油底色",
-            colors.contains("<color name=\"ic_launcher_background\">#F3F0EB</color>")
+            "桌面背景必须固定纯白",
+            colors.contains("<color name=\"ic_launcher_background\">#FFFFFFFF</color>")
         )
         val night = readSource("src/main/res/values-night/colors.xml")
         assertTrue(
-            "深色桌面背景必须取徽章炭黑底色",
-            night.contains("<color name=\"ic_launcher_background\">#262A32</color>")
+            "夜间也必须保持白底（跟着主题变炭黑就违背了「白底图标」）",
+            night.contains("<color name=\"ic_launcher_background\">#FFFFFFFF</color>")
         )
         assertTrue(
-            "浅色前景必须是徽章位图",
+            "浅色前景必须是 A 字形位图",
             File("src/main/res/drawable-nodpi/ic_launcher_foreground.png").exists() ||
                 File("app/src/main/res/drawable-nodpi/ic_launcher_foreground.png").exists()
         )
         assertTrue(
-            "深色前景必须在 drawable-night（少了它夜间桌面就是奶油底贴浅徽章）",
+            "深色前景必须在 drawable-night（少了它夜间桌面就是缺图）",
             File("src/main/res/drawable-night/ic_launcher_foreground.png").exists() ||
                 File("app/src/main/res/drawable-night/ic_launcher_foreground.png").exists()
         )

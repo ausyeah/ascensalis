@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 深色主题下的桌面自适应图标背景：与深色版徽章底色一致（#262A32），
-     前景由 drawable-night/ic_launcher_foreground 自动切换。 -->
+<!-- 深色主题下的桌面自适应图标背景（v0.0.159）。
+     用户定稿「白底图标」：底色固定纯白，**不随系统夜间切换**——
+     否则夜里桌面会变成炭黑底白山峰，又变成另一种「配色不统一」。
+     深色主题下的适配交给 launcher 自身的图标反色/背景着色机制，
+     我们只保证资源本身是白底黑 A。 -->
 <resources>
-    <color name="ic_launcher_background">#262A32</color>
+    <color name="ic_launcher_background">#FFFFFFFF</color>
 </resources>
