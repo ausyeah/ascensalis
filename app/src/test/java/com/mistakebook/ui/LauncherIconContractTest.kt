@@ -15,17 +15,18 @@ import java.util.zip.Inflater
  * 这类改动没有可断言的运行时行为，它退化的方式极其安静：
  *
  * - **桌面图标**：把带 3D 银框的整幅徽章当自适应图标前景，launcher 会
- *   再裁一次，用户看到「框中框」；换圆形蒙版时四角全丢。
+ *   再裁一次，用户看到「框中框」；或者前景只占中间一小块，
+ *   launcher 按内容缩放 → 图标缩成「大方块里的小徽章」。
  *   没有任何异常抛出，只是难看。
  * - **通知小图标**：拿实心山景照片当小图标，系统只取 alpha 通道，
  *   于是蒙版变成一块实心方块——通知栏里显示成空心方块。
  *   同样不报错，只是认不出是谁在响。
  *
  * 所以钉死这几条规则：
- * 1. 自适应图标前景必须居中、不越界、边缘不是银框
- *    ——用像素实测，而不是只断言「文件存在」。
- * 2. 前景的山峰轮廓必须构成 **A 字形**（两撇之间有三角形空隙）。
- * 3. 桌面底色固定纯白，明暗一致（用户定稿「白底图标」）。
+ * 1. 自适应图标前景必须**全幅不透明**（四周用底色补齐）且含足够的山景，
+ *    否则 launcher 会缩放。
+ * 2. 画布边缘不许有银灰像素（带框的旧素材还在）。
+ * 3. 桌面底色必须与徽章自身底色一致，否则边缘有色差。
  * 4. 通知小图标必须是**纯剪影矢量**，不许再用位图前景，且剪影必须连通。
  */
 class LauncherIconContractTest {
@@ -73,165 +74,137 @@ class LauncherIconContractTest {
 
     @Test
     fun `自适应图标前景必须居中且留足安全边`() {
-        // 前景是 432×432 画布（108dp @4x），内容放在中央 288×288（72dp）视窗里。
+        // 前景是 432×432 画布（108dp @4x）。
         //
-        // v0.0.159 起前景是「白底 A 字形山峰」——它**故意**不铺满：
-        // 自适应图标的蒙版会再裁一次，铺满会被切成一块糊。
-        // 所以这里钉的是「居中 + 不越界 + 有主体」三件事。
+        // v0.0.159 起前景是「去掉银框的水墨山景」：
+        // - **全幅不透明**（四周底色补齐）→ launcher 不缩放
+        // - 山景本体缩到画布 80% 居中 → 蒙版切到的是底色，山不被削
         val fg = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")
         assertTrue("前景位图必须存在", fg != null)
         val png = fg!!
 
-        val opaque = png.pixels.filter { it.a > 16 }
-        assertTrue("前景不能是空的", opaque.isNotEmpty())
-
         assertTrue("画布必须是 108dp @4x = 432", png.width == 432 && png.height == 432)
 
-        val minX = opaque.minOf { it.x }
-        val maxX = opaque.maxOf { it.x }
-        val minY = opaque.minOf { it.y }
-        val maxY = opaque.maxOf { it.y }
+        // 山景本体（深色像素）的位置：必须在中央、且不贴边
+        val ink = png.pixels.filter { it.a > 128 && it.lum < 140 }
+        assertTrue("前景必须有深色的山景像素", ink.isNotEmpty())
 
-        // 不许越出 72dp 视窗（偏移 72..360）——越界会被 launcher 切掉
-        assertTrue(
-            "主体不许越出遮罩视窗（x=$minX..$maxX，视窗 72..360）",
-            minX >= 72 && maxX <= 360
-        )
-        assertTrue(
-            "主体不许越出遮罩视窗（y=$minY..$maxY，视窗 72..360）",
-            minY >= 72 && maxY <= 360
-        )
+        val minX = ink.minOf { it.x }
+        val maxX = ink.maxOf { it.x }
+        val minY = ink.minOf { it.y }
+        val maxY = ink.maxOf { it.y }
 
-        // 必须有主体（不能小到只剩几个像素）
-        assertTrue(
-            "主体太小（${maxX - minX}x${maxY - minY}），缩到 48dp 会看不见",
-            maxX - minX >= 120 && maxY - minY >= 120
-        )
+        // 山景不能贴到画布边（蒙版会削掉）
+        assertTrue("山景不许贴左边（x=$minX）", minX >= 20)
+        assertTrue("山景不许贴右边（x=$maxX）", maxX <= 411)
+        assertTrue("山景不许贴上边（y=$minY）", minY >= 20)
+        assertTrue("山景不许贴下边（y=$maxY）", maxY <= 411)
 
-        // 视觉居中：内容包围盒的中心要落在画布中心附近。
+        // 视觉居中
         val cx = (minX + maxX) / 2.0
         val cy = (minY + maxY) / 2.0
-        assertTrue("主体水平没居中（中心 $cx）", kotlin.math.abs(cx - 216) <= 12)
-        assertTrue("主体垂直没居中（中心 $cy）", kotlin.math.abs(cy - 216) <= 24)
+        assertTrue("山景水平没居中（中心 $cx）", kotlin.math.abs(cx - 216) <= 16)
+        assertTrue("山景垂直没居中（中心 $cy）", kotlin.math.abs(cy - 216) <= 16)
     }
 
     @Test
     fun `自适应图标前景不该含银框的中间调边`() {
         // 旧版前景是把「3D 银框徽章」整幅塞进去，launcher 再裁一次，
-        // 桌面上显示成「框中框」——银框沿边缘连成一条，
-        // 而山景里的中间调（雪线、云层）只是零星几像素宽。
+        // 桌面上显示成「框中框」——银框沿边缘连成一条。
         //
-        // 判据落在「每条边」而不是整体：新版是水墨山景，整体中间调不少
-        // （皴法笔触），但**边缘不该是银灰连成一条**。
+        // v0.0.159 起前景是**去掉银框的水墨山景**（四周用底色补齐）。
+        // 判据：画布边缘不该有「银灰（亮度 120~225 且低饱和）」的像素——
+        // 底色要么是米白（246,242,236，亮度 241）要么是炭黑（亮度 37），
+        // 都不会落进这个区间。
         val png = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
-        val solid = png.pixels.filter { it.a > 128 }
-        assertTrue("前景必须有实心像素", solid.isNotEmpty())
-
-        val minX = solid.minOf { it.x }
-        val maxX = solid.maxOf { it.x }
-        val minY = solid.minOf { it.y }
-        val maxY = solid.maxOf { it.y }
-
-        fun edgeRatio(sel: (Px) -> Boolean): Double {
-            val px = png.pixels.filter { it.a > 128 && sel(it) }
-            if (px.isEmpty()) return 0.0
-            return px.count { it.lum >= 120 && it.lum <= 225 }.toDouble() / px.size
+        val edge = png.pixels.filter {
+            it.x < 14 || it.x > 417 || it.y < 14 || it.y > 417
         }
+        assertTrue("边缘像素不该为空", edge.isNotEmpty())
 
-        val edges = mapOf(
-            "上" to edgeRatio { it.y <= minY + 12 },
-            "下" to edgeRatio { it.y >= maxY - 12 },
-            "左" to edgeRatio { it.x <= minX + 12 },
-            "右" to edgeRatio { it.x >= maxX - 12 }
-        )
-        for ((name, ratio) in edges) {
-            assertTrue(
-                "前景$name 边不该是银框（银灰占比 $ratio），" +
-                    "说明带框的旧素材还在，桌面上会显示成「框中框」",
-                ratio < 0.45
-            )
-        }
-    }
-
-    @Test
-    fun `桌面图标底色固定纯白不跟主题走`() {
-        // 用户定稿「白底图标」：底色恒定 → launcher 无论用什么蒙版裁，
-        // 露出来的都是同一个白，不会再出现「米色方块里嵌一张风景照」。
-        // 底色一旦跟着夜间变炭黑，白底就没了。
-        for (path in listOf(
-            "src/main/res/values/colors.xml",
-            "src/main/res/values-night/colors.xml"
-        )) {
-            val src = readSource(path)
-            assertTrue(
-                "$path 的桌面底色必须固定纯白",
-                src.contains("<color name=\"ic_launcher_background\">#FFFFFFFF</color>")
-            )
-        }
-    }
-
-    @Test
-    fun `前景的山峰轮廓必须构成 A 字形`() {
-        // 用户定稿：「山要长得像字母 A」——
-        // 顶部一个尖锐顶点，往下分成两条斜边（两撇），中间留出三角形空隙。
-        //
-        // 判据（按行扫描实心像素）：
-        // 中部（30%~75% 高度）必须有相当多的行**出现空隙**——
-        // 这正是 A 两撇之间的三角形空隙，也是「A」和「完整三角形的山」的分界。
-        val png = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
-        val solid = png.pixels.filter { it.a > 128 }
-        assertTrue("前景必须有实心像素", solid.isNotEmpty())
-
-        val minY = solid.minOf { it.y }
-        val maxY = solid.maxOf { it.y }
-        val h = maxY - minY
-
-        // 每一行：实心像素的最左 x、最右 x
-        val rowSpans = (minY..maxY).map { y ->
-            val xs = solid.filter { it.y == y }.map { it.x }.sorted()
-            if (xs.isEmpty()) null else Triple(y, xs.first(), xs.last())
-        }.filterNotNull()
-
-        val midRows = rowSpans.filter { (y, _, _) ->
-            y in (minY + h * 0.30).toInt()..(minY + h * 0.75).toInt()
-        }
-        assertTrue("中部应该有足够多的扫描行", midRows.size >= 10)
-
-        val gapped = midRows.count { (y, lo, hi) ->
-            val count = solid.count { it.y == y }
-            // 实心像素数明显少于跨度 → 中间有空隙
-            count < (hi - lo + 1) * 0.9
-        }
+        val silver = edge.count { it.lum >= 120 && it.lum <= 225 }
+        val ratio = silver.toDouble() / edge.size
         assertTrue(
-            "山的两撇之间必须留出三角形空隙（这才是 A，不是完整三角形的山）" +
-                "；有空隙的中部行数 $gapped / ${midRows.size}",
-            gapped >= midRows.size / 3
+            "画布边缘不该有银灰像素（占比 $ratio），" +
+                "说明带框的旧素材还在，桌面上会显示成「框中框」",
+            ratio < 0.2
         )
     }
 
     @Test
-    fun `明暗两版前景形状一致只是墨色反相`() {
-        // 白底固定 → 两版前景形状必须完全一样，只有墨色反了
-        // （深色主题下黑墨在炭黑底上看不见，要翻成纸白）。
+    fun `桌面图标底色必须与徽章自身底色一致`() {
+        // launcher 的背景层填满整个画布，前景（徽章）叠在上面。
+        // 两者底色必须一致，否则边缘会出现色差接缝。
+        //
+        // 浅色：徽章米白底 #F6F2EC；深色：炭黑底 #24272E。
+        val day = readSource("src/main/res/values/colors.xml")
+        assertTrue(
+            "浅色桌面底色必须与徽章米白底一致（#F6F2EC）",
+            day.contains("<color name=\"ic_launcher_background\">#FFF6F2EC</color>")
+        )
+        val night = readSource("src/main/res/values-night/colors.xml")
+        assertTrue(
+            "深色桌面底色必须与深色版徽章炭黑底一致（#24272E）",
+            night.contains("<color name=\"ic_launcher_background\">#FF24272E</color>")
+        )
+    }
+
+    @Test
+    fun `前景必须铺满整个画布不能只占中间一小块`() {
+        // 用户定稿：桌面图标换回「水墨山峰徽章」那套画风，
+        // 但不能出现「框中框」，也不能缩成图标中间的一小块。
+        //
+        // ## launcher 到底怎么裁（v0.0.159 实机测出来的）
+        //
+        // launcher 不是简单「裁中央 72dp 视窗」，而是**按前景层的内容做自适应缩放**。
+        // 第一版把徽章缩到中央 288×288、四周留底色 → 实机显示：
+        // 徽章只占 48dp 图标里的约 35dp，四周一大圈底色。
+        // 原因：前景的不透明内容只占 67%，launcher 就把它当「内容在这里」而缩小。
+        //
+        // 所以前景必须**全幅不透明**（四周用底色补齐，与背景层同色），
+        // launcher 才会把它放大到整个图标位。
+        val png = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
+        assertTrue("画布必须是 108dp @4x = 432", png.width == 432 && png.height == 432)
+
+        // 四角必须是不透明的（= 底色），否则 launcher 会缩放
+        for ((x, y) in listOf(0 to 0, 431 to 0, 0 to 431, 431 to 431)) {
+            val px = png.pixels.first { it.x == x && it.y == y }
+            assertTrue(
+                "画布四角 ($x, $y) 必须不透明（alpha=${px.a}）——" +
+                    "留空会让 launcher 把前景缩到中间一小块",
+                px.a > 200
+            )
+        }
+
+        // 山景本体要在画布中央、且足够大（不能小到只剩一小撮）
+        val ink = png.pixels.filter { it.a > 128 && it.lum < 140 }
+        assertTrue("前景必须有深色的山景像素", ink.isNotEmpty())
+        val minX = ink.minOf { it.x }
+        val maxX = ink.maxOf { it.x }
+        val minY = ink.minOf { it.y }
+        val maxY = ink.maxOf { it.y }
+        assertTrue(
+            "山景必须足够大（实际 ${maxX - minX}x${maxY - minY}），" +
+                "太小在 48dp 下认不出是山",
+            maxX - minX >= 250 && maxY - minY >= 250
+        )
+    }
+
+    @Test
+    fun `明暗两版前景都是全幅不透明的水墨山`() {
+        // 深色版用的是**另一张手作徽章**（炭黑底 + 浅墨山），
+        // 不是浅色版的墨色反相——所以两版各自断言「全幅不透明 + 有山景」。
         val day = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
         val night = readPng("src/main/res/drawable-night/ic_launcher_foreground.png")!!
 
-        val daySolid = day.pixels.filter { it.a > 128 }
-        val nightSolid = night.pixels.filter { it.a > 128 }
-        assertTrue("两版实心像素数应一致", daySolid.size == nightSolid.size)
-
-        // alpha 掩码必须逐点相同（形状一致）
-        val dayMask = day.pixels.filter { it.a > 128 }.map { it.x to it.y }.toSet()
-        val nightMask = night.pixels.filter { it.a > 128 }.map { it.x to it.y }.toSet()
-        assertTrue("两版形状必须一致（深色版只是墨色反相）", dayMask == nightMask)
-
-        // 墨色必须反了：白天是暗墨，夜里是亮纸白
-        val dayLum = daySolid.sumOf { it.lum } / daySolid.size
-        val nightLum = nightSolid.sumOf { it.lum } / nightSolid.size
-        assertTrue(
-            "深色版应比浅色版亮（墨色反相成纸白），白天 $dayLum vs 夜 $nightLum",
-            nightLum > dayLum + 100
-        )
+        for ((name, png) in listOf("浅色" to day, "深色" to night)) {
+            for ((x, y) in listOf(0 to 0, 431 to 0, 0 to 431, 431 to 431)) {
+                val px = png.pixels.first { it.x == x && it.y == y }
+                assertTrue("$name 版四角必须不透明", px.a > 200)
+            }
+            val ink = png.pixels.filter { it.a > 128 && it.lum < 140 }
+            assertTrue("$name 版必须有山景像素", ink.isNotEmpty())
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.mistakebook.ui.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -369,7 +370,7 @@ internal fun ModelPickerSheet(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = effortHint(effort),
+                                text = stringResource(effortHintRes(effort)),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -460,11 +461,19 @@ internal fun effortLabel(effort: ReasoningEffort): String = when (effort) {
 }
 
 
-internal fun effortHint(effort: ReasoningEffort): String = when (effort) {
-    ReasoningEffort.OFF -> "不带思考字段，服务端按默认来"
-    ReasoningEffort.LOW -> "浅想一下，最快"
-    ReasoningEffort.MEDIUM -> "平衡思考与速度"
-    ReasoningEffort.HIGH -> "想清楚再答"
-    ReasoningEffort.MAX -> "思考拉满（部分中转站支持）"
+/**
+ * 思考强度的副标题。
+ *
+ * 文案走 strings.xml（UI 文案不写在代码里）。
+ * 「最高」那档原来带一句「（部分中转站支持）」——用户明确说不要这种
+ * 括号补充说明，支不支持是各家服务端的事，界面不替它们表态。
+ */
+@StringRes
+internal fun effortHintRes(effort: ReasoningEffort): Int = when (effort) {
+    ReasoningEffort.OFF -> R.string.chat_effort_hint_off
+    ReasoningEffort.LOW -> R.string.chat_effort_hint_low
+    ReasoningEffort.MEDIUM -> R.string.chat_effort_hint_medium
+    ReasoningEffort.HIGH -> R.string.chat_effort_hint_high
+    ReasoningEffort.MAX -> R.string.chat_effort_hint_max
 }
 

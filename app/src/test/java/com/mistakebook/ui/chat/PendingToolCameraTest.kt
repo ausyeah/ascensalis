@@ -73,25 +73,25 @@ class PendingToolCameraTest {
     }
 
     @Test
-    fun `桌面图标是白底 A 字形山峰且明暗两版都在`() {
-        // v0.0.159（用户定稿）：桌面图标换成「白底 + A 字形山峰」——
-        // 底色固定纯白（明暗一致），前景是几何绘制的黑色 A。
+    fun `桌面图标是水墨山峰且明暗两版都在`() {
+        // v0.0.159（用户定稿）：桌面图标回到手作徽章那套画风——
+        // 去掉外层 3D 银框（留着必然变成「框中框」），
+        // 只留框内的水墨山峰 + 翻卷云带 + 星芒飞鸟。
         //
-        // 为什么底色固定不跟主题走：底色一旦跟着夜间变，夜里桌面又变成
-        // 炭黑底，用户要的「白底图标」就没了。底色恒定 → launcher
-        // 无论用什么蒙版裁，露出来的都是同一个白。
+        // 底色必须与徽章自身底色一致：launcher 的背景层填满整个画布，
+        // 前景叠在上面，两者底色不一致时边缘会出现色差接缝。
         val colors = readSource("src/main/res/values/colors.xml")
         assertTrue(
-            "桌面背景必须固定纯白",
-            colors.contains("<color name=\"ic_launcher_background\">#FFFFFFFF</color>")
+            "浅色桌面底色必须与徽章米白底一致（#F6F2EC）",
+            colors.contains("<color name=\"ic_launcher_background\">#FFF6F2EC</color>")
         )
         val night = readSource("src/main/res/values-night/colors.xml")
         assertTrue(
-            "夜间也必须保持白底（跟着主题变炭黑就违背了「白底图标」）",
-            night.contains("<color name=\"ic_launcher_background\">#FFFFFFFF</color>")
+            "深色桌面底色必须与深色版徽章炭黑底一致（#24272E）",
+            night.contains("<color name=\"ic_launcher_background\">#FF24272E</color>")
         )
         assertTrue(
-            "浅色前景必须是 A 字形位图",
+            "浅色前景必须是水墨山峰位图",
             File("src/main/res/drawable-nodpi/ic_launcher_foreground.png").exists() ||
                 File("app/src/main/res/drawable-nodpi/ic_launcher_foreground.png").exists()
         )

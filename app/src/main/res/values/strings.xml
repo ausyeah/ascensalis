@@ -315,6 +315,11 @@
     <string name="settings_reasoning_medium">中</string>
     <string name="settings_reasoning_high">高</string>
     <string name="settings_reasoning_max">最高</string>
+    <string name="chat_effort_hint_off">不带思考字段，服务端按默认来</string>
+    <string name="chat_effort_hint_low">浅想一下，最快</string>
+    <string name="chat_effort_hint_medium">平衡思考与速度</string>
+    <string name="chat_effort_hint_high">想清楚再答</string>
+    <string name="chat_effort_hint_max">思考拉满</string>
     <string name="settings_reasoning_hint">各服务端字段名不统一（reasoning_effort / thinking / reasoning），不被识别时会自动换字段重试，通常无感；关闭则完全由服务端默认决定。</string>
 
     <!-- 联网搜索（v0.0.43） -->

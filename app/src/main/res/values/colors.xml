@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 桌面图标底色（v0.0.159 起固定纯白）。
-         之前跟着主题在奶油/炭黑之间切，用户反馈「这样就不用担心图标的问题了」：
-         底色恒定 → launcher 无论用什么蒙版裁，露出来的都是同一个白，
-         不会再出现「米色方块里嵌一张风景照」这种框中框。 -->
-    <color name="ic_launcher_background">#FFFFFFFF</color>
+    <!-- 桌面图标底色：与徽章自身的米白底一致（#F6F2EC）。
+         launcher 的背景层填满整个画布，前景（徽章）叠在上面——
+         两者底色必须一致，否则边缘会出现色差接缝。 -->
+    <color name="ic_launcher_background">#FFF6F2EC</color>
     <!-- 启动窗口底色与 Compose 画布同值（#FCFCFC）：冷启动第一帧不跳色 -->
     <color name="window_background">#FFFCFCFC</color>
     <color name="brand">#FF1B4ED8</color>
