@@ -65,6 +65,13 @@ B. 纯 adb（任何宿主都能跑，SDK 在 `C:/Users/26315/AppData/Local/Andro
 - 宿主机系统代理 `127.0.0.1:7900`（curl 加 `--proxy http://127.0.0.1:7900 --ssl-no-revoke`）；环境变量里的 `HTTPS_PROXY=127.0.0.1:7897` **是坏的**——git push / API 调用显式 `-c http.proxy=http://127.0.0.1:7900`
 - **原则（用户原话）：MinerU/商汤等国内服务必须直连，只有 git 这类国外服务才走代理。** app 内 `NetworkRouter.DIRECT_HOSTS` 已含 mineru 全系 + `sensenova.cn` + 国内大厂；新增国内供应商记得加进名单
 - GitHub API：`GH_TOKEN` 环境变量（取法 `powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('GH_TOKEN','User')"`）
+- **git push 卡住不动的真正原因（2026-12-23 踩过）**：不是网络慢，是 **git-credential-manager 弹了图形化认证框**——后台跑的命令没人点按钮，就一直挂着（挂 20 分钟才超时，报 `fatal: User cancelled dialog.`）。
+  绕过办法：用 `gh` 的 token 直接打认证头，不用凭据管理器：
+  ```powershell
+  $tok = gh auth token
+  git -c credential.helper= -c "http.extraheader=Authorization: Basic $([Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$tok")))" push origin main
+  ```
+  另：设 `GIT_TERMINAL_PROMPT=0` / `GCM_INTERACTIVE=never` 能让挂起变成立刻报错（但那样就没凭据了）——**先用 `gh auth status` 确认 token 存在，再走上面的 extraheader 路径**。
 
 ### API Key（全部见 `local/keys/api-keys.md`）
 - 已配置进模拟器 app：MinerU（拍题 OCR）、商汤（对话主渠道 + OCR 视觉槽）、Tavily（搜索）、OpenRouter（资料库 embedding）
