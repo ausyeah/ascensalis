@@ -107,9 +107,11 @@ class BackupManager(
             val uri = context.contentResolver
                 .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: error("无法写入下载目录")
-            context.contentResolver.openOutputStream(uri)!!.use { stream ->
-                writeZip(stream, entries)
-            }
+            // 别用 !!：openOutputStream 返回 null 只说明这个 uri 打不开
+            // （存储不可用 / 条目已被删），报个能看懂的错比 NPE 强。
+            val stream = context.contentResolver.openOutputStream(uri)
+                ?: error("无法打开备份文件")
+            stream.use { writeZip(it, entries) }
             "Download/错题本/$name"
         } else {
             val dir = files.exportDir.apply { mkdirs() }

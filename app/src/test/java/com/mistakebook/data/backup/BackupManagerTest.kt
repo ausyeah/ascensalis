@@ -184,4 +184,25 @@ class BackupManagerTest {
             rootDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `导出路径不许用强制解包`() {
+        // `openOutputStream(uri)!!` 在 uri 打不开时抛 NPE。
+        // 抛是抛在 runCatching 里（不至于崩），但 NPE 的报错信息对用户
+        // 毫无意义——设置页只会显示「导出失败：null」。
+        // 改成显式 error("无法打开备份文件")，报错才是能看懂的。
+        val src = File("src/main/java/com/mistakebook/data/backup/BackupManager.kt")
+            .takeIf { it.exists() }
+            ?: File("app/src/main/java/com/mistakebook/data/backup/BackupManager.kt")
+        assertTrue("BackupManager.kt 必须存在", src.exists())
+        val text = src.readText()
+        assertFalse(
+            "导出路径不许用 !! 强制解包 openOutputStream",
+            text.contains("openOutputStream(uri)!!")
+        )
+        assertTrue(
+            "openOutputStream 返回 null 时要报能看懂的错",
+            text.contains("无法打开备份文件")
+        )
+    }
 }
