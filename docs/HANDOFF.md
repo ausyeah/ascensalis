@@ -1,7 +1,7 @@
-# Ascensalis 交接上下文（v0.0.131 已发布，写给下一个接手的 agent）
+# Ascensalis 交接上下文（v0.0.158 已发布，写给下一个接手的 agent）
 
 > 读完这一份即可继续工作，不需要回看历史会话。
-> 更新时间：2026-11-07。v0.0.131 已发布（CI 绿，签名 APK 已挂 Release）；同日完成全流程模拟器自测（抓到并修复拍题识别 Key 读取 bug）、左滑三处统一为完整图形拼贴、README 全面重写。
+> 更新时间：2026-12-23。v0.0.158 已发布（CI 绿，签名 APK 已挂 Release）；同日修掉两个真机可见的图标缺陷——桌面图标「框中框」与番茄钟通知栏的空心方块图标。
 > 产品全景见 [`PRODUCT.md`](PRODUCT.md)，逐版本记录见 [`CHANGELOG.md`](CHANGELOG.md)，设计取舍见 [`DECISIONS.md`](DECISIONS.md)。
 
 ---
@@ -11,7 +11,7 @@
 - **App**：Ascensalis（错题本 Android 应用），Kotlin + Jetpack Compose (Material3) + Room + DataStore + Retrofit/OkHttp(SSE) + kotlinx.serialization + CameraX + WebView(KaTeX)
 - **GitHub**：`ausyeah/ascensalis`（main 直推是既有节奏，不开 PR；打 tag 触发 CI 出签名 APK 挂 Release）
 - **唯一工作副本**：`C:/Users/26315/application/错题本/ascensalis`（本目录，HEAD 已推，工作树干净）
-- **当前版本**：versionCode 131 / "0.0.131"（`app/build.gradle.kts` 96-98 行；版本提交只准改这两行）
+- **当前版本**：versionCode 158 / "0.0.158"（`app/build.gradle.kts` 97-98 行；版本提交只准改这两行）
 - **本机 private 目录**：`local/`（gitignore）——模拟器工具 APK、测试素材 PDF、API Key 清单（`local/keys/api-keys.md`）、DataStore 备份。`错题本/` 上层还有 autopilot-wt、emu-shots 等历史杂物，与日常工作无关可忽略
 - 测试素材：`local/assets/ep_math1_mock.pdf`（6 页考研数学模拟卷，已推进模拟器 `/sdcard/Download/` 与资料库）
 
@@ -31,7 +31,7 @@
 ```
 ./gradlew assembleDebug --offline --no-configuration-cache
 ./gradlew :app:localTest --offline --no-configuration-cache -I .localtest.init.gradle.kts
-# 当前基线：1679 用例，仅 13 个已知 layoutlib 截图基线失败（UiScreenshotTest×4、LazyReverseGeometryTest×5、SettingsLayoutScreenshotTest×4）——这是「全部通过」的定义
+# 当前基线：1928 用例，仅 13 个已知 layoutlib 截图基线失败（UiScreenshotTest×4、LazyReverseGeometryTest×5、SettingsLayoutScreenshotTest×4）——这是「全部通过」的定义
 ```
 
 ### 模拟器（完整操作手册）
@@ -87,6 +87,14 @@ B. 纯 adb（任何宿主都能跑，SDK 在 `C:/Users/26315/AppData/Local/Andro
 - ChatHistorySheet 抽屉：`ModalNavigationDrawer` + BackHandler 优先关抽屉
 - Compose 高频坑（CI 翻过车）：awaitEachGesture 受限作用域不能直调挂起函数（snapTo 包 scope.launch）；stringResource 只能组合期调（onClick 协程里先 hoist）；AndroidView factory 只跑一次（用 remember+SideEffect 中转）；@Serializable 加字段带默认值
 - GitHub API 返回的 shell 变量带 `\r`：比较前 `tr -d '\r'`
+- **桌面图标（v0.0.158 重做）**：`drawable-nodpi/ic_launcher_foreground.png` 与 `drawable-night/` 两版是**生图**出来的纯黑山峰剪影（432×432 画布，主体在中央 288×288 视窗内，深色版墨色反相成纸白）。
+  - **为什么不能塞整幅徽章进去**：launcher 会用自己的蒙版再裁一次 → 「框中框」；圆形蒙版下四角全丢。
+  - **为什么不能从徽章裁内景**：徽章是圆角矩形，正方形裁切必然在四角带框弧；透视矫正能去掉，但山体细节在 288px 下会发虚。
+  - 重新生成：`$env:SENSENOVA_KEY="..."; python scripts\make_launcher_icon.py --apply`（详见 `scripts/make_launcher_icon.md`）
+  - 契约测试：`LauncherIconContractTest`（钉「居中 / 不越界 / 无银灰中间调 / 通知小图标不许用位图 / 通知剪影必须连通」）
+- **通知小图标只取 alpha 通道**（颜色一律染成系统色）：**绝不能拿位图照片当小图标**——实心不透明的图会变成一块实心方块蒙版，通知栏里显示成空心方块。必须用纯剪影矢量：`ic_stat_generating` / `ic_stat_review` / `ic_stat_pomodoro`
+  - 剪影还必须**连通**：24dp 下碎片造型会糊成一团（`ic_stat_pomodoro` 的萼片下两角要压进果身里）
+  - 想改矢量先本地栅格化核对形状再装机，别靠装机后看通知栏——那一步反馈太慢。`LauncherIconContractTest` 里有一套纯 Kotlin 的 path 解析 + 栅格化，可以照抄
 
 ## 5. 发版流程（用户说「发版」时）
 
