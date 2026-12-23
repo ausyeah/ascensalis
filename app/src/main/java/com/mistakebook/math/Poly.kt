@@ -205,7 +205,10 @@ object PolyExpr {
             var value = parseUnary()
             while (true) {
                 skipSpace()
-                when (peek()) {
+                // 取一次就好：原来在 when 的 else 分支里又 peek()!! 了一次，
+                // 靠「null 分支在前」才安全——将来谁调整分支顺序就会 NPE。
+                val ch = peek()
+                when (ch) {
                     '*' -> {
                         pos++
                         value *= parseUnary()
@@ -222,7 +225,7 @@ object PolyExpr {
                     }
                     // 隐式乘法：2x、3(x+1)、x(x-1)、(x+1)(x-2)
                     null -> return value
-                    else -> if (startsAtom(peek()!!)) {
+                    else -> if (startsAtom(ch)) {
                         value *= parseUnary()
                     } else {
                         return value

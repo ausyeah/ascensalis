@@ -94,12 +94,13 @@ B. 纯 adb（任何宿主都能跑，SDK 在 `C:/Users/26315/AppData/Local/Andro
 - ChatHistorySheet 抽屉：`ModalNavigationDrawer` + BackHandler 优先关抽屉
 - Compose 高频坑（CI 翻过车）：awaitEachGesture 受限作用域不能直调挂起函数（snapTo 包 scope.launch）；stringResource 只能组合期调（onClick 协程里先 hoist）；AndroidView factory 只跑一次（用 remember+SideEffect 中转）；@Serializable 加字段带默认值
 - GitHub API 返回的 shell 变量带 `\r`：比较前 `tr -d '\r'`
-- **桌面图标（v0.0.159 定稿）**：**白底 + A 字形山峰**。前景是 `drawable-nodpi/ic_launcher_foreground.png` 与 `drawable-night/` 两份**完全相同**的位图（432×432 画布，主体在中央 288×288 视窗内），底色由 `@color/ic_launcher_background` 提供，**固定纯白、明暗一致**。
+- **桌面图标（v0.0.159 定稿）**：**白底 + 峰形构成 A 的水墨山**。前景是 `drawable-nodpi/ic_launcher_foreground.png`（黑墨）与 `drawable-night/`（墨色反相成纸白）两份位图，432×432 画布，主体在中央 288×288 视窗内；底色由 `@color/ic_launcher_background` 提供，**固定纯白、明暗一致**。
   - **为什么不能塞整幅徽章进去**：launcher 会用自己的蒙版再裁一次 → 「框中框」；圆形蒙版下四角全丢。
   - **为什么不能从徽章裁内景**：徽章是圆角矩形，正方形裁切必然在四角带框弧；透视矫正能去掉，但山体细节在 288px 下会发虚。
-  - **为什么不用生图**：A 是几何图形，生图模型画出来的 A 会歪、笔画不匀、还自作主张加纹理。几何绘制能精确控制对称/笔画/居中，1KB 且 48dp 仍准确。
-  - 重新生成：`python scripts\make_launcher_icon.py --apply`（详见 `scripts/make_launcher_icon.md`）
-  - 契约测试：`LauncherIconContractTest`（钉「居中 / 不越界 / 无银灰中间调 / 底色固定纯白 / 明暗两版一致 / 通知小图标不许用位图 / 通知剪影必须连通」）
+  - **为什么不用几何绘制**：纯几何画 A 丢掉了水墨质感，用户明确不要那种机械感。生图能出笔触感。
+  - **生图提示词必须写死的几条**（不写模型就跑偏）：「顶部是尖锐顶点，往下分成两条斜边，中间留空」+「云带从左斜边贯穿到右斜边」+「保留明显的钢笔皴法笔触（粗笔触、块面分明）」+「不要细到看不清的碎线」+「不要外框/边框/容器/投影」+「主体占 64%，四周留白 ≥13%」。详见 `scripts/make_launcher_icon.md`
+  - 重新生成：`$env:SENSENOVA_KEY="..."; python scripts\make_launcher_icon.py --apply`
+  - 契约测试：`LauncherIconContractTest`（钉「居中 / 不越界 / 边缘非银框 / **A 字形空隙** / 底色固定纯白 / 明暗形状一致 / 通知小图标不许用位图 / 通知剪影必须连通」）
 - **通知小图标只取 alpha 通道**（颜色一律染成系统色）：**绝不能拿位图照片当小图标**——实心不透明的图会变成一块实心方块蒙版，通知栏里显示成空心方块。必须用纯剪影矢量：`ic_stat_generating` / `ic_stat_review` / `ic_stat_pomodoro`
   - 剪影还必须**连通**：24dp 下碎片造型会糊成一团（`ic_stat_pomodoro` 的萼片下两角要压进果身里）
   - 想改矢量先本地栅格化核对形状再装机，别靠装机后看通知栏——那一步反馈太慢。`LauncherIconContractTest` 里有一套纯 Kotlin 的 path 解析 + 栅格化，可以照抄

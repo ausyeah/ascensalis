@@ -182,8 +182,12 @@ object FunctionPlotter {
             CurveSampler.hasContent(curve, winXMin, winXMax, yRange.first, yRange.second)
         }
         if (implicitEmpty) {
+            // parsed 与 curves 一一对应（见上面的 map，解析失败会直接 return），
+            // 所以第一条曲线就是第一条隐函数。firstOrNull 兜底防的是
+            // curves 被取空的那种边界——不至于为了取个文案把整个绘图崩掉。
+            val expression = curves.firstOrNull()?.expression.orEmpty()
             return Result.Failed(
-                "「${curves.first().expression}」在 x ∈ [$winXMin, $winXMax]、" +
+                "「$expression」在 x ∈ [$winXMin, $winXMax]、" +
                     "y ∈ [${yRange.first}, ${yRange.second}] 上找不到解；" +
                     "隐函数靠网格求等值线，可试试把范围放大或换一种写法"
             )
