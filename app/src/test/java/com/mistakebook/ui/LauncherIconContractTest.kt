@@ -22,10 +22,11 @@ import java.util.zip.Inflater
  *   同样不报错，只是认不出是谁在响。
  *
  * 所以钉死这几条规则：
- * 1. 自适应图标前景必须是**纯黑剪影**（不含银灰中间调），居中、不越界
+ * 1. 自适应图标前景必须居中、不越界、边缘不是银框
  *    ——用像素实测，而不是只断言「文件存在」。
- * 2. 桌面底色固定纯白，明暗一致（用户定稿「白底图标」）。
- * 3. 通知小图标必须是**纯剪影矢量**，不许再用位图前景，且剪影必须连通。
+ * 2. 前景的山峰轮廓必须构成 **A 字形**（两撇之间有三角形空隙）。
+ * 3. 桌面底色固定纯白，明暗一致（用户定稿「白底图标」）。
+ * 4. 通知小图标必须是**纯剪影矢量**，不许再用位图前景，且剪影必须连通。
  */
 class LauncherIconContractTest {
 
@@ -115,24 +116,41 @@ class LauncherIconContractTest {
     }
 
     @Test
-    fun `自适应图标前景是纯黑剪影不该有中间调`() {
+    fun `自适应图标前景不该含银框的中间调边`() {
         // 旧版前景是把「3D 银框徽章」整幅塞进去，launcher 再裁一次，
-        // 桌面上显示成「框中框」。
+        // 桌面上显示成「框中框」——银框沿边缘连成一条，
+        // 而山景里的中间调（雪线、云层）只是零星几像素宽。
         //
-        // v0.0.159 起前景是**纯黑 A 字形**（黑墨 + 透明），
-        // 只有黑与透明两档，没有银灰中间调。
-        // 判据：前景里「银灰（亮度 120~225）」的像素必须极少。
+        // 判据落在「每条边」而不是整体：新版是水墨山景，整体中间调不少
+        // （皴法笔触），但**边缘不该是银灰连成一条**。
         val png = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
         val solid = png.pixels.filter { it.a > 128 }
         assertTrue("前景必须有实心像素", solid.isNotEmpty())
 
-        val midTone = solid.count { it.lum >= 120 && it.lum <= 225 }
-        val ratio = midTone.toDouble() / solid.size
-        assertTrue(
-            "前景不该有银灰中间调像素（占比 $ratio），" +
-                "说明带框的旧素材还在，桌面上会显示成「框中框」",
-            ratio < 0.05
+        val minX = solid.minOf { it.x }
+        val maxX = solid.maxOf { it.x }
+        val minY = solid.minOf { it.y }
+        val maxY = solid.maxOf { it.y }
+
+        fun edgeRatio(sel: (Px) -> Boolean): Double {
+            val px = png.pixels.filter { it.a > 128 && sel(it) }
+            if (px.isEmpty()) return 0.0
+            return px.count { it.lum >= 120 && it.lum <= 225 }.toDouble() / px.size
+        }
+
+        val edges = mapOf(
+            "上" to edgeRatio { it.y <= minY + 12 },
+            "下" to edgeRatio { it.y >= maxY - 12 },
+            "左" to edgeRatio { it.x <= minX + 12 },
+            "右" to edgeRatio { it.x >= maxX - 12 }
         )
+        for ((name, ratio) in edges) {
+            assertTrue(
+                "前景$name 边不该是银框（银灰占比 $ratio），" +
+                    "说明带框的旧素材还在，桌面上会显示成「框中框」",
+                ratio < 0.45
+            )
+        }
     }
 
     @Test
@@ -153,9 +171,48 @@ class LauncherIconContractTest {
     }
 
     @Test
-    fun `明暗两版前景内容一致`() {
-        // 白底固定 → 两版前景都是「黑 A」，不该再有差异。
-        // 若哪天要改回跟随主题，这里会先报错提醒同步改断言。
+    fun `前景的山峰轮廓必须构成 A 字形`() {
+        // 用户定稿：「山要长得像字母 A」——
+        // 顶部一个尖锐顶点，往下分成两条斜边（两撇），中间留出三角形空隙。
+        //
+        // 判据（按行扫描实心像素）：
+        // 中部（30%~75% 高度）必须有相当多的行**出现空隙**——
+        // 这正是 A 两撇之间的三角形空隙，也是「A」和「完整三角形的山」的分界。
+        val png = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
+        val solid = png.pixels.filter { it.a > 128 }
+        assertTrue("前景必须有实心像素", solid.isNotEmpty())
+
+        val minY = solid.minOf { it.y }
+        val maxY = solid.maxOf { it.y }
+        val h = maxY - minY
+
+        // 每一行：实心像素的最左 x、最右 x
+        val rowSpans = (minY..maxY).map { y ->
+            val xs = solid.filter { it.y == y }.map { it.x }.sorted()
+            if (xs.isEmpty()) null else Triple(y, xs.first(), xs.last())
+        }.filterNotNull()
+
+        val midRows = rowSpans.filter { (y, _, _) ->
+            y in (minY + h * 0.30).toInt()..(minY + h * 0.75).toInt()
+        }
+        assertTrue("中部应该有足够多的扫描行", midRows.size >= 10)
+
+        val gapped = midRows.count { (y, lo, hi) ->
+            val count = solid.count { it.y == y }
+            // 实心像素数明显少于跨度 → 中间有空隙
+            count < (hi - lo + 1) * 0.9
+        }
+        assertTrue(
+            "山的两撇之间必须留出三角形空隙（这才是 A，不是完整三角形的山）" +
+                "；有空隙的中部行数 $gapped / ${midRows.size}",
+            gapped >= midRows.size / 3
+        )
+    }
+
+    @Test
+    fun `明暗两版前景形状一致只是墨色反相`() {
+        // 白底固定 → 两版前景形状必须完全一样，只有墨色反了
+        // （深色主题下黑墨在炭黑底上看不见，要翻成纸白）。
         val day = readPng("src/main/res/drawable-nodpi/ic_launcher_foreground.png")!!
         val night = readPng("src/main/res/drawable-night/ic_launcher_foreground.png")!!
 
@@ -163,11 +220,17 @@ class LauncherIconContractTest {
         val nightSolid = night.pixels.filter { it.a > 128 }
         assertTrue("两版实心像素数应一致", daySolid.size == nightSolid.size)
 
+        // alpha 掩码必须逐点相同（形状一致）
+        val dayMask = day.pixels.filter { it.a > 128 }.map { it.x to it.y }.toSet()
+        val nightMask = night.pixels.filter { it.a > 128 }.map { it.x to it.y }.toSet()
+        assertTrue("两版形状必须一致（深色版只是墨色反相）", dayMask == nightMask)
+
+        // 墨色必须反了：白天是暗墨，夜里是亮纸白
         val dayLum = daySolid.sumOf { it.lum } / daySolid.size
         val nightLum = nightSolid.sumOf { it.lum } / nightSolid.size
         assertTrue(
-            "两版前景亮度应一致（深色版不该反相，白天 $dayLum vs 夜 $nightLum）",
-            kotlin.math.abs(dayLum - nightLum) < 4
+            "深色版应比浅色版亮（墨色反相成纸白），白天 $dayLum vs 夜 $nightLum",
+            nightLum > dayLum + 100
         )
     }
 
@@ -446,18 +509,23 @@ class LauncherIconContractTest {
         inflater.end()
 
         // 反滤波
+        //
+        // 注意：所有字节都要按**无符号**取。Kotlin 的 Byte.toInt() 会符号扩展
+        // （0xFF -> -1），而 PNG 规定滤波计算在无符号语义下进行——
+        // 用错会让整张图解码成乱码，断言跟着全错。
         val stride = width * channels
         val out = ByteArray(stride * height)
+        fun u8(b: Byte): Int = b.toInt() and 0xFF
         for (y in 0 until height) {
-            val filter = raw[y * (stride + 1)].toInt()
+            val filter = u8(raw[y * (stride + 1)])
             for (x in 0 until stride) {
                 val rawIdx = y * (stride + 1) + 1 + x
-                val left = if (x >= channels) out[y * stride + x - channels].toInt() else 0
-                val up = if (y > 0) out[(y - 1) * stride + x].toInt() else 0
+                val left = if (x >= channels) u8(out[y * stride + x - channels]) else 0
+                val up = if (y > 0) u8(out[(y - 1) * stride + x]) else 0
                 val upLeft = if (y > 0 && x >= channels) {
-                    out[(y - 1) * stride + x - channels].toInt()
+                    u8(out[(y - 1) * stride + x - channels])
                 } else 0
-                val v = raw[rawIdx].toInt()
+                val v = u8(raw[rawIdx])
                 val result = when (filter) {
                     0 -> v
                     1 -> v + left
