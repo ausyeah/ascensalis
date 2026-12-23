@@ -94,7 +94,13 @@ B. 纯 adb（任何宿主都能跑，SDK 在 `C:/Users/26315/AppData/Local/Andro
 - ChatHistorySheet 抽屉：`ModalNavigationDrawer` + BackHandler 优先关抽屉
 - Compose 高频坑（CI 翻过车）：awaitEachGesture 受限作用域不能直调挂起函数（snapTo 包 scope.launch）；stringResource 只能组合期调（onClick 协程里先 hoist）；AndroidView factory 只跑一次（用 remember+SideEffect 中转）；@Serializable 加字段带默认值
 - GitHub API 返回的 shell 变量带 `\r`：比较前 `tr -d '\r'`
-- **桌面图标（v0.0.159 定稿）**：**白底 + 峰形构成 A 的水墨山**。前景是 `drawable-nodpi/ic_launcher_foreground.png`（黑墨）与 `drawable-night/`（墨色反相成纸白）两份位图，432×432 画布，主体在中央 288×288 视窗内；底色由 `@color/ic_launcher_background` 提供，**固定纯白、明暗一致**。
+- **桌面图标（v0.0.159 定稿）**：**水墨山峰**（去掉外层 3D 银框）。前景是 `drawable-nodpi/ic_launcher_foreground.png`（米白底黑墨山）与 `drawable-night/`（炭黑底浅墨山，另一张手作徽章）两份位图，432×432 画布。
+  - **launcher 怎么裁（实机测出来的，别凭直觉改）**：launcher 不是简单裁中央 72dp 视窗，而是**按前景层的内容做自适应缩放**。第一版把徽章缩到中央 288×288、四周留底色 → 实机缩成「大方块里的小徽章」（只占 48dp 里的 35dp）。**所以前景必须全幅不透明**（四周用底色补齐，与背景层同色），launcher 才不缩放；山景本体缩到画布 80% 居中，蒙版切到的正是那圈底色。
+  - **为什么去掉银框**：留着必然变成「框中框」（launcher 一定会再裁一次）。
+  - **为什么不做透视矫正**：银框圆角半径无从精确测出，实测的矫正结果反而把画面拉歪。改为只内缩 20px，残留弧边约 17px，图标尺寸上看不出来。
+  - 底色必须与徽章自身底色一致（浅 `#F6F2EC` / 深 `#24272E`），否则 launcher 背景层与前景之间有色差接缝。
+  - 重新生成：`python scripts\make_launcher_icon.py --apply`（详见 `scripts/make_launcher_icon.md`）
+  - 契约测试：`LauncherIconContractTest`（钉「全幅不透明 / 有山景 / 山居中不贴边 / 边缘非银灰 / 底色一致 / 通知小图标不许用位图 / 通知剪影必须连通」）
   - **为什么不能塞整幅徽章进去**：launcher 会用自己的蒙版再裁一次 → 「框中框」；圆形蒙版下四角全丢。
   - **为什么不能从徽章裁内景**：徽章是圆角矩形，正方形裁切必然在四角带框弧；透视矫正能去掉，但山体细节在 288px 下会发虚。
   - **为什么不用几何绘制**：纯几何画 A 丢掉了水墨质感，用户明确不要那种机械感。生图能出笔触感。
