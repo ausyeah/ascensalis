@@ -226,7 +226,8 @@ class PomodoroService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(this, DONE_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            // 同上：桌面前景是实心照片，通知小图标会糊成方块
+            .setSmallIcon(R.drawable.ic_stat_pomodoro)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openIntent)
@@ -270,7 +271,9 @@ class PomodoroService : Service() {
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            // 通知小图标只取 alpha 通道：桌面那张山景是实心照片，
+            // 蒙版会变成一块方块。必须用纯剪影（番茄）。
+            .setSmallIcon(R.drawable.ic_stat_pomodoro)
             .setContentTitle(title.ifBlank { if (isBreak) "休息中" else "专注中" })
             // 常驻、静默：它不是一条「通知」，而是用户主动开启的一个持续状态
             .setOngoing(true)
