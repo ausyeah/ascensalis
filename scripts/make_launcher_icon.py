@@ -31,7 +31,6 @@ from PIL import Image, ImageDraw
 
 CANVAS = 432      # 108dp @ 4x
 VISIBLE = 288     # 72dp 遮罩视窗（画布上的 288px）
-VIEW = 288        # 设计坐标系（0..VIEW），映射到遮罩视窗内
 
 # A 在遮罩视窗内的几何（视窗坐标 0..288，288 = 72dp）
 #
