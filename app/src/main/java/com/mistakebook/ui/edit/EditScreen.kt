@@ -68,9 +68,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +121,7 @@ fun EditScreen(
     var showRawSheet by remember { mutableStateOf(false) }
     var showFullImage by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
+    var stemTouched by rememberSaveable(state.index) { mutableStateOf(false) }
 
     // 重裁剪回填：编辑页从裁剪页返回时（重新进入组合）取用新路径
     val recropped = container.recroppedImagePath
@@ -440,20 +443,31 @@ fun EditScreen(
                         SectionLabel(stringResource(R.string.edit_stem))
                         OutlinedTextField(
                             value = draft.stem,
-                            onValueChange = viewModel::setStem,
+                            onValueChange = {
+                                stemTouched = true
+                                viewModel.setStem(it)
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 96.dp),
+                                .heightIn(min = 96.dp)
+                                .onFocusChanged { if (it.isFocused) stemTouched = true },
                             placeholder = { Text(stringResource(R.string.edit_stem)) },
-                            isError = draft.stem.isBlank()
+                            isError = stemTouched && draft.stem.isBlank(),
+                            supportingText = if (draft.stem.isBlank()) {
+                                {
+                                    Text(
+                                        text = stringResource(R.string.edit_stem_empty_warning),
+                                        color = if (stemTouched) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            } else {
+                                null
+                            }
                         )
-                        if (draft.stem.isBlank()) {
-                            Text(
-                                text = stringResource(R.string.edit_stem_empty_warning),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
 
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {

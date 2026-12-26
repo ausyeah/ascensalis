@@ -335,7 +335,7 @@ fun SettingsScreen(
 
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_about), nested = true) {
                     // 版本号 / 检查更新 / 去 star
-                    AboutUpdateSection()
+                    AboutUpdateSection(snackbarHostState = snackbarHostState)
                 }
             }
 

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,7 +60,7 @@ import com.mistakebook.ui.common.AppLinearProgressIndicator
  * 他只能猜是网络问题还是自己版本太新。查完必须给一句话的结论。
  */
 @Composable
-internal fun AboutUpdateSection() {
+internal fun AboutUpdateSection(snackbarHostState: SnackbarHostState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -123,6 +124,18 @@ internal fun AboutUpdateSection() {
                         release = found
                         checked = true
                         checking = false
+                        val message = when {
+                            checkError != null -> context.getString(
+                                R.string.settings_about_check_failed,
+                                checkError.orEmpty()
+                            )
+                            release != null -> context.getString(
+                                R.string.settings_about_new_version,
+                                release!!.versionName
+                            )
+                            else -> context.getString(R.string.settings_about_latest)
+                        }
+                        snackbarHostState.showSnackbar(message)
                     }
                 }
             ) {
