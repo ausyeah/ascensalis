@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.mistakebook.domain.ErrorReason
+import com.mistakebook.ui.theme.LocalAppSpacing
 import com.mistakebook.ui.theme.SurfaceCard
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -123,12 +124,13 @@ fun DifficultyPicker(
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val spacing = LocalAppSpacing.current
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         repeat(5) { index ->
             val star = index + 1
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(spacing.control)
                     .clickable { onChange(star) },
                 contentAlignment = Alignment.Center
             ) {
@@ -169,11 +171,12 @@ fun ErrorReasonChip(
 // 顶部小节标题
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    val spacing = LocalAppSpacing.current
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(top = 4.dp, bottom = 4.dp)
+        modifier = modifier.padding(top = spacing.xs, bottom = spacing.xs)
     )
 }
 

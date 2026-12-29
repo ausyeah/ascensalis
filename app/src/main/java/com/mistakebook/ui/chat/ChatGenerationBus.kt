@@ -36,6 +36,7 @@ object ChatGenerationBus {
      * @param truncated 是否因 max_tokens 被截断
      * @param failed 是否失败（可重试）
      * @param errorText 失败原因
+     * @param canceled 是否由用户主动停止（与失败分开，供按钮状态复位）
      */
     data class Snapshot(
         val assistantId: Long,
@@ -45,6 +46,7 @@ object ChatGenerationBus {
         val truncated: Boolean = false,
         val failed: Boolean = false,
         val errorText: String? = null,
+        val canceled: Boolean = false,
 
         /**
          * 首个 token 之前的**阶段提示**（如「正在联网搜索…」）。

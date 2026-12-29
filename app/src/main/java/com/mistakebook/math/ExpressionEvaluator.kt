@@ -15,12 +15,12 @@ package com.mistakebook.math
  *
  * - 变量：`x`、`y`、`θ`（也认 `theta` / `t`）——`y` 是为隐函数方程
  *   （`x^2+y^2=1`）准备的，`θ` 是给极坐标（`r=1+cos(θ)`）；
- * - 常量 `pi` / `e`；
- * - 运算符 `+ - * / % ^`：`^` 右结合，且优先级高于一元负号
+ * - 常量 `pi` / `π` / `e`；
+ * - 运算符 `+ - * / % ^`（也接受 `**`、`×`、`÷`、`−`）：`^` 右结合，且优先级高于一元负号
  *   （`-x^2` = `-(x^2)`，与数学写法一致）；
  * - 隐式乘法：`2x`、`3sin(x)`、`2(x+1)`、`(x+1)(x-1)`、`2pi`、`2θ`；
- * - 函数：sqrt abs sin cos tan asin acos atan sinh cosh tanh exp
- *   ln log(以 10 为底，与 calculator 一致) log2 floor ceil round sign；
+ * - 函数：sqrt cbrt root abs sin cos tan asin acos atan sinh cosh tanh exp
+ *   ln log(以 10 为底) log2 floor ceil round sign；`log(x, 底数)` 可换底；
  * - 三角函数用**弧度制**（与 calculator 一致）。
  *
  * ## 求值失败的约定
@@ -44,9 +44,20 @@ class ExpressionEvaluator private constructor(
         root.eval(x, y, theta)
 
     companion object {
+        private const val MAX_EXPRESSION_LENGTH = 512
+        private const val MAX_NESTING_DEPTH = 64
+        private val TWO_ARGUMENT_FUNCTIONS = setOf("log", "root", "pow")
+
         /** 解析表达式；语法错抛 [IllegalArgumentException]。 */
         fun parse(expression: String): ExpressionEvaluator {
-            val parser = Parser(expression)
+            require(expression.length <= MAX_EXPRESSION_LENGTH) { "表达式太长了，请精简后再试" }
+            require(expression.none { it == '\u0000' || it.isISOControl() }) { "表达式含有不可见的控制字符，请重新输入" }
+            val normalized = expression
+                .replace('×', '*')
+                .replace('÷', '/')
+                .replace('−', '-')
+                .replace('⁄', '/')
+            val parser = Parser(normalized)
             val root = parser.parseAll()
             return ExpressionEvaluator(root, parser.usesX, parser.usesY, parser.usesTheta)
         }
@@ -102,8 +113,18 @@ class ExpressionEvaluator private constructor(
             fn(arg.eval(x, y, theta))
     }
 
+    private class MultiCallNode(
+        private val fn: (Double, Double) -> Double,
+        private val first: Node,
+        private val second: Node
+    ) : Node {
+        override fun eval(x: Double, y: Double, theta: Double): Double =
+            fn(first.eval(x, y, theta), second.eval(x, y, theta))
+    }
+
     private class Parser(private val src: String) {
         private var pos = 0
+        private var depth = 0
         var usesX = false
             private set
         var usesY = false
@@ -162,7 +183,7 @@ class ExpressionEvaluator private constructor(
 
         /** 该字符能否作为一个「原子」的开头（数字、变量、函数名、左括号）。 */
         private fun startsAtom(c: Char): Boolean =
-            c == '(' || c.isDigit() || c == '.' || c.isLetter() || c == 'θ'
+            c == '(' || c.isDigit() || c == '.' || c.isLetter() || c == 'θ' || c == 'π'
 
         private fun parseUnary(): Node {
             val c = peek() ?: throw IllegalArgumentException("表达式在这里就结束了")
@@ -180,25 +201,50 @@ class ExpressionEvaluator private constructor(
 
         private fun parsePower(): Node {
             val base = parsePrimary()
-            if (peek() == '^') {
-                pos++
-                // 右结合：2^3^2 = 2^(3^2)
-                return BinaryNode('^', base, parseUnary())
+            var result = base
+            while (true) {
+                when (peek()) {
+                    '^' -> {
+                        pos++
+                        result = BinaryNode('^', result, parseUnary())
+                    }
+                    '*' -> {
+                        if (src.getOrNull(pos + 1) != '*') return result
+                        pos += 2
+                        result = BinaryNode('^', result, parseUnary())
+                    }
+                    '²', '³' -> {
+                        pos++
+                        result = BinaryNode('^', result, ConstNode(if (src[pos - 1] == '²') 2.0 else 3.0))
+                    }
+                    else -> return result
+                }
             }
-            return base
+        }
+
+        private inline fun <T> nested(block: () -> T): T {
+            depth++
+            if (depth > MAX_NESTING_DEPTH) throw IllegalArgumentException("括号或函数嵌套太深了，请拆成几个简单表达式")
+            return try {
+                block()
+            } finally {
+                depth--
+            }
         }
 
         private fun parsePrimary(): Node {
             val c = peek() ?: throw IllegalArgumentException("表达式在这里就结束了")
             if (c == '(') {
                 pos++
-                val inner = parseExpr()
-                if (peek() != ')') throw IllegalArgumentException("括号没有配对")
-                pos++
-                return inner
+                return nested {
+                    val inner = parseExpr()
+                    if (peek() != ')') throw IllegalArgumentException("括号没有配对，请检查左右括号")
+                    pos++
+                    inner
+                }
             }
             if (c.isDigit() || c == '.') return ConstNode(parseNumber())
-            if (c.isLetter() || c == 'θ') return parseName()
+            if (c.isLetter() || c == 'θ' || c == 'π') return parseName()
             throw IllegalArgumentException("第 ${pos + 1} 个字符「$c」看不懂")
         }
 
@@ -224,8 +270,9 @@ class ExpressionEvaluator private constructor(
 
         private fun parseName(): Node {
             // θ 是单字符名字：学生打不出 theta 时直接敲 θ
-            if (src[pos] == 'θ') {
+            if (src[pos] == 'θ' || src[pos] == 'π') {
                 pos++
+                if (src[pos - 1] == 'π') return ConstNode(Math.PI)
                 usesTheta = true
                 return VarNode(SLOT_THETA)
             }
@@ -236,7 +283,7 @@ class ExpressionEvaluator private constructor(
             val raw = src.substring(start, pos)
             when (raw.lowercase()) {
                 // 常量可以直接跟运算符；函数必须带括号
-                "pi" -> return ConstNode(Math.PI)
+                "pi", "π" -> return ConstNode(Math.PI)
                 "e" -> return ConstNode(Math.E)
                 "x" -> {
                     usesX = true
@@ -254,16 +301,37 @@ class ExpressionEvaluator private constructor(
             }
             if (peek() != '(') {
                 throw IllegalArgumentException(
-                    "不认识的名称「$raw」（只支持变量 x / y / θ、常量 pi/e 与函数名，函数名后面要跟括号）"
+                    "不认识的名称「$raw」；请检查变量拼写，函数名后面要加括号，例如 sin(x)、log(x, 2)"
                 )
             }
-            val fn = FUNCTIONS[raw.lowercase()]
-                ?: throw IllegalArgumentException("不支持的函数「$raw」")
             pos++
-            val arg = parseExpr()
-            if (peek() != ')') throw IllegalArgumentException("函数 $raw 的括号没有配对")
-            pos++
-            return CallNode(fn, arg)
+            return nested {
+                val arguments = mutableListOf(parseExpr())
+                while (peek() == ',') {
+                    pos++
+                    arguments += parseExpr()
+                }
+                if (peek() != ')') throw IllegalArgumentException("函数 $raw 的括号没有配对，请检查逗号和括号")
+                pos++
+                val name = raw.lowercase()
+                val single = FUNCTIONS[name]
+                when {
+                    single != null && arguments.size == 1 -> CallNode(single, arguments[0])
+                    name == "log" && arguments.size == 2 ->
+                        MultiCallNode(::logWithBase, arguments[0], arguments[1])
+                    name == "root" && arguments.size == 2 ->
+                        MultiCallNode(::root, arguments[0], arguments[1])
+                    name == "pow" && arguments.size == 2 ->
+                        MultiCallNode(::power, arguments[0], arguments[1])
+                    name in TWO_ARGUMENT_FUNCTIONS ->
+                        throw IllegalArgumentException("函数 $raw 需要两个参数，用逗号分隔，例如 log(x, 2)")
+                    single != null ->
+                        throw IllegalArgumentException("函数 $raw 只接受一个参数")
+                    else -> throw IllegalArgumentException(
+                        "暂不支持函数「$raw」；常用写法有 sin、cos、tan、abs、sqrt、ln、log(x, 2)、exp"
+                    )
+                }
+            }
         }
     }
 }
@@ -273,6 +341,18 @@ private const val SLOT_X = 0
 private const val SLOT_Y = 1
 private const val SLOT_THETA = 2
 
+private fun logWithBase(value: Double, base: Double): Double =
+    if (base > 0.0 && base != 1.0) Math.log(value) / Math.log(base) else Double.NaN
+
+private fun root(value: Double, degree: Double): Double {
+    if (degree == 0.0 || !degree.isFinite()) return Double.NaN
+    if (value < 0.0) {
+        val integerDegree = degree == Math.floor(degree)
+        return if (integerDegree && degree.toInt() % 2 != 0) -Math.pow(-value, 1.0 / degree) else Double.NaN
+    }
+    return Math.pow(value, 1.0 / degree)
+}
+
 /**
  * 函数表。
  *
@@ -280,6 +360,7 @@ private const val SLOT_THETA = 2
  */
 private val FUNCTIONS: Map<String, (Double) -> Double> = mapOf(
     "sqrt" to { v: Double -> Math.sqrt(v) },
+    "cbrt" to { v: Double -> Math.cbrt(v) },
     "abs" to { v: Double -> Math.abs(v) },
     "sin" to { v: Double -> Math.sin(v) },
     "cos" to { v: Double -> Math.cos(v) },
@@ -287,12 +368,16 @@ private val FUNCTIONS: Map<String, (Double) -> Double> = mapOf(
     "asin" to { v: Double -> Math.asin(v) },
     "acos" to { v: Double -> Math.acos(v) },
     "atan" to { v: Double -> Math.atan(v) },
+    "arcsin" to { v: Double -> Math.asin(v) },
+    "arccos" to { v: Double -> Math.acos(v) },
+    "arctan" to { v: Double -> Math.atan(v) },
     "sinh" to { v: Double -> Math.sinh(v) },
     "cosh" to { v: Double -> Math.cosh(v) },
     "tanh" to { v: Double -> Math.tanh(v) },
     "exp" to { v: Double -> Math.exp(v) },
     "ln" to { v: Double -> Math.log(v) },
     "log" to { v: Double -> Math.log10(v) },
+    "lg" to { v: Double -> Math.log10(v) },
     "log2" to { v: Double -> Math.log(v) / Math.log(2.0) },
     "floor" to { v: Double -> Math.floor(v) },
     "ceil" to { v: Double -> Math.ceil(v) },

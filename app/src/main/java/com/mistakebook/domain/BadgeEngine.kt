@@ -147,7 +147,7 @@ enum class Badge(
     CHAT_TWO_HUNDRED("chat_two_hundred", "两百次问答", "累计创建 200 个对话", 200),
 
     // ---- 资料库（5，v0.0.125）----
-    FIRST_DOC("first_doc", "建立索引", "资料库首次导入文档并建立索引", 0),
+    FIRST_DOC("first_doc", "首次入库", "资料库首次导入文档", 0),
     DOCS_FIVE("docs_five", "五份资料", "资料库累计导入 5 份文档", 5),
     DOCS_TWENTY("docs_twenty", "二十份资料", "资料库累计导入 20 份文档", 20),
     DOCS_FIFTY("docs_fifty", "五十份资料", "资料库累计导入 50 份文档", 50),

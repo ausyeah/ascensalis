@@ -720,6 +720,7 @@ fun ChatScreen(
                 streaming = state.isStreaming,
                 attachments = state.pendingAttachments,
                 modelName = state.currentModel,
+                modelAvailable = state.modelReady,
                 libraryInjectionNames = state.libraryInjectionNames,
                 libraryFiles = remember { com.mistakebook.data.library.LibraryStore.list(
                     com.mistakebook.data.library.LibraryStore.ensureDir(container.files.rootDir)

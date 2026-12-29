@@ -18,7 +18,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
-import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
 
 // 识别产物：Markdown 主结果（图片路径已改写为绝对路径）+ 附带的图片文件。
@@ -222,6 +221,9 @@ class MineruClient(
                 }
                 respBody
             }
+            pollOutcome.exceptionOrNull()?.let { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+            }
             val body = pollOutcome.getOrNull()
             if (body == null) {
                 val cause = pollOutcome.exceptionOrNull()
@@ -326,7 +328,9 @@ class MineruClient(
                 "done" -> {
                     val zipUrl = item.fullZipUrl
                         ?: return fail(ApiErrorKind.BAD_RESPONSE, "解析完成但未返回结果包地址")
-                    return downloadAndExtract(zipUrl, outDir, imageDir, batchId, lastTotalPages)
+                    return downloadAndExtract(
+                        zipUrl, outDir, imageDir, batchId, lastTotalPages, onStage
+                    )
                 }
                 "failed" -> {
                     return fail(ApiErrorKind.SERVER, item.errMsg.orEmpty().ifBlank { "MinerU 解析失败" })
@@ -358,8 +362,10 @@ class MineruClient(
         outDir: File,
         imageDir: File?,
         batchId: String,
-        pages: Int = 0
+        pages: Int = 0,
+        onStage: suspend (String) -> Unit
     ): ApiResult<MineruOutcome> {
+        onStage("下载并解析识别结果…")
         val response = rethrowCancellation { api.downloadZip(zipUrl) }
             .getOrElse { return ApiResult.Failure(HttpFactory.throwableError(it)) }
         val body = response.body()
@@ -367,13 +373,28 @@ class MineruClient(
             return fail(HttpFactory.httpError(response.code(), response.errorBody()?.string().orEmpty()))
         }
         val mineruDir = outDir.apply { mkdirs() }
-        val zipFile = File(mineruDir, "result.zip")
-        body.byteStream().use { input ->
-            FileOutputStream(zipFile).use { output -> input.copyTo(output) }
+        var markdown: String
+        try {
+            val markdownFile = unzip(body.byteStream(), mineruDir)
+                ?: return fail(
+                    ApiErrorKind.BAD_RESPONSE,
+                    "MinerU 结果包损坏或未找到 full.md，请重试"
+                )
+            markdown = markdownFile.readText()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return fail(
+                ApiErrorKind.BAD_RESPONSE,
+                "MinerU 结果包损坏或无法解析，请重试"
+            )
         }
-        val markdownFile = unzip(zipFile, mineruDir)
-            ?: return fail(ApiErrorKind.BAD_RESPONSE, "结果包中未找到 full.md")
-        var markdown = markdownFile.readText()
+        if (markdown.isBlank()) {
+            return fail(
+                ApiErrorKind.BAD_RESPONSE,
+                "MinerU 未识别到可用的文字内容，请重试或改用多模态大模型识别"
+            )
+        }
         val absolutePaths = mutableListOf<String>()
         // imageDir 为 null 时**不抽图片**：对话页只要 markdown 文本，
         // 抽出来的图既没人看，又会在聊天目录里堆垃圾。
@@ -401,9 +422,9 @@ class MineruClient(
         )
     }
 
-    private fun unzip(zipFile: File, targetDir: File): File? {
+    private fun unzip(input: java.io.InputStream, targetDir: File): File? {
         var markdown: File? = null
-        ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+        ZipInputStream(input.buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {

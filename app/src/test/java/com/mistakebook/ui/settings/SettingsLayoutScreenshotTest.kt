@@ -29,10 +29,8 @@ import org.junit.Test
  * 覆盖任务书要求的三类画面：设置首页（分类卡收起）、分类卡展开（露出类内分组）、
  * 一个展开的二级分组（看缩进与标题换行）。
  *
- * 局限（如实说明）：Paparazzi 无法直接设 DeviceConfig 宽度（仓库内无自定义构造先例，
- * 乱猜签名会拖垮整个测试编译），故用宽度约束代替；Paparazzi 也不模拟系统 fontScale，
- * 大字体（fontScale 1.3 / 2.0）需真机验。因此本基线覆盖窄**宽度** + 默认字号，
- * 「320dp + fontScale 2.0 无截断/重叠」的最终确认需在真机 / 有渲染环境时看金标图。
+ * 这里把内容约束到 320 / 360dp，稳定复现窄宽下的标题换行与层级缩进；
+ * 系统 fontScale 与真实设备 insets 的验收见最终报告，不在布局测试中伪装覆盖。
  */
 class SettingsLayoutScreenshotTest {
 
@@ -57,7 +55,7 @@ class SettingsLayoutScreenshotTest {
     private fun category(content: @Composable () -> Unit) {
         SettingsCategoryCard(
             title = "AI 与识别",
-            summary = "大模型、识图、生图、搜索的 Key 与参数",
+            summary = "大模型、资料识别、搜索的 Key 与参数",
             icon = Icons.Default.Settings,
             content = content
         )
@@ -89,9 +87,9 @@ class SettingsLayoutScreenshotTest {
         paparazzi.snapshot(name = "settings-category-expanded-320dp") {
             NarrowColumn(320.dp) {
                 category {
-                    CollapsibleSettingsGroup(title = "识别方式", nested = true) { Text("识别方式内容") }
+                    CollapsibleSettingsGroup(title = "大模型", nested = true) { Text("大模型内容") }
                     CollapsibleSettingsGroup(title = "MinerU 配置", nested = true) { Text("MinerU 内容") }
-                    CollapsibleSettingsGroup(title = "网络与代理（高级）", nested = true) { Text("网络代理内容") }
+                    CollapsibleSettingsGroup(title = "联网搜索", nested = true) { Text("搜索服务内容") }
                 }
             }
         }
@@ -101,10 +99,10 @@ class SettingsLayoutScreenshotTest {
     @Test
     fun settingsGroup_expanded_320dp() {
         // 一个展开的二级分组：看层级缩进、标题换行、内容是否被挤压或横向溢出
-        expandedGroupTitle = "识别方式"
+        expandedGroupTitle = "大模型"
         paparazzi.snapshot(name = "settings-group-expanded-320dp") {
             NarrowColumn(320.dp) {
-                CollapsibleSettingsGroup(title = "识别方式", nested = true) {
+                CollapsibleSettingsGroup(title = "大模型", nested = true) {
                     Text("这是一个展开的二级分组，用来观察窄屏下的层级缩进、标题换行，以及内容是否被挤压或出现横向溢出。")
                 }
             }

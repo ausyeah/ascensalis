@@ -344,9 +344,7 @@ class AppContainer(context: Context) {
      */
     val ocrEngineDeps: com.mistakebook.net.ocr.OcrEngineDeps by lazy {
         com.mistakebook.net.ocr.OcrEngineDeps(
-            mineru = mineruClient,
-            llmApi = llmApi,
-            httpClient = httpClient
+            mineru = mineruClient
         )
     }
 
@@ -363,51 +361,6 @@ class AppContainer(context: Context) {
      */
     val chatTitleGenerator: com.mistakebook.data.chat.ChatTitleGenerator by lazy {
         com.mistakebook.data.chat.ChatTitleGenerator(chatCompletionStream, usageStatsStore)
-    }
-
-    val embeddingClient: com.mistakebook.net.llm.EmbeddingClient by lazy {
-        com.mistakebook.net.llm.EmbeddingClient(llmApi)
-    }
-
-    val libraryIndexer: com.mistakebook.data.library.LibraryIndexer by lazy {
-        com.mistakebook.data.library.LibraryIndexer(
-            libraryRoot = com.mistakebook.data.library.LibraryStore.ensureDir(files.rootDir),
-            chunkDao = database.libraryChunkDao(),
-            embeddingClient = embeddingClient,
-            settingsStore = settingsStore,
-            // 扫描/无 ToUnicode PDF 的转写兜底（v0.0.131）：渲染页图 →
-            // 当前识别渠道（与拍题共用，含用量统计口径）逐页转写。
-            // 上限 50 页：免费档 MinerU 每页几十秒，再厚就该人工拆卷了。
-            pdfOcrFallback = { pdf, onStage ->
-                val settings = settingsStore.snapshotNow()
-                val engine = com.mistakebook.net.ocr.OcrEngine.forSettings(settings, ocrEngineDeps)
-                val tempDir = files.libraryPdfOcrCacheDir
-                runCatching { tempDir.mkdirs() }
-                try {
-                    val pages = com.mistakebook.data.pdf.PdfPageRenderer.render(
-                        pdf,
-                        wanted = (1..MAX_LIBRARY_OCR_PAGES).toList()
-                    ) {
-                        java.io.File(tempDir, "page_%03d.jpg".format(System.nanoTime()))
-                    }
-                    val texts = mutableListOf<String?>()
-                    pages.forEachIndexed { index, image ->
-                        onStage("正在识别 ${pdf.name} 第 ${index + 1} / ${pages.size} 页…")
-                        texts += when (
-                            val result = engine.recognizeText(image, settings) { }
-                        ) {
-                            is com.mistakebook.net.ApiResult.Success -> result.data
-                            is com.mistakebook.net.ApiResult.Failure -> null
-                        }
-                    }
-                    com.mistakebook.data.library.LibraryIndexer
-                        .assembleOcrPages(texts)
-                        .ifBlank { null }
-                } finally {
-                    runCatching { tempDir.deleteRecursively() }
-                }
-            }
-        )
     }
 
     val memoryRepository: com.mistakebook.data.repos.MemoryRepository by lazy {
@@ -438,8 +391,7 @@ class AppContainer(context: Context) {
             llmClient = llmClient,
             settingsStore = settingsStore,
             files = files,
-            appContext = appContext,
-            ocrEngineDeps = ocrEngineDeps
+            appContext = appContext
         )
     }
 
@@ -617,21 +569,12 @@ class AppContainer(context: Context) {
         // 默认错题本 + 把历史题目归入其中。必须在任何写入之前跑完，
         // 否则新题会以「未归类」入库，首页按默认本筛选时就看不到它们。
         appScope.launch { notebookRepository.seedDefault() }
-        // 网络出口模式喂给 NetworkRouter：设置页改完后下一个请求就走新规则。
-        // 客户端（含 ChatCompletionStream 的派生副本）共享同一个 ProxySelector，
-        // 不需要重建。放在最后：settingsStore 是直接属性，此时必然已初始化。
-        appScope.launch {
-            settingsStore.settings.collect { snapshot ->
-                com.mistakebook.net.NetworkRouter.mode = snapshot.networkMode
-            }
-        }
+        // 网络出口固定为自动策略；旧代理设置不再影响启动或后续请求。
+        com.mistakebook.net.NetworkRouter.mode = com.mistakebook.data.prefs.NetworkMode.AUTO
     }
 
     private companion object {
         const val LLM_PLACEHOLDER_BASE_URL = "https://placeholder.invalid/"
-
-        /** 资料库 OCR 兜底的页数上限：免费档每页几十秒，再厚就该人工拆卷。 */
-        const val MAX_LIBRARY_OCR_PAGES = 50
     }
 }
 

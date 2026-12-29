@@ -40,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,7 +151,7 @@ data class ChatUiState(
 
     /** 还没发送的待发附件。 */
     val pendingAttachments: List<PendingAttachment> = emptyList(),
-    /** T6 闄嶇骇锛氬凡閫夊緟娉ㄥ叆鐨勮祫鏂欏簱鏂囦欢鍚嶏紙鍙戦€佹椂鍓嶇疆涓哄綋杞笂涓嬫枃锛夈€?*/
+    /** 本轮要注入上下文的资料库文件名，发送后立即清空。 */
     val libraryInjectionNames: List<String> = emptyList(),
 
     val isStreaming: Boolean = false,
@@ -264,10 +265,12 @@ data class ChatUiState(
 
     /** 当前实际生效的模型名（选择面板与输入栏 chip 显示用）。 */
     val currentModel: String = "",
+    /** 当前供应商已配置且模型名非空，决定发送按钮能否使用。 */
+    val modelReady: Boolean = false,
     /** 思考强度（模型面板右上角设置里可调，与设置页同一数据源）。 */
     val reasoningEffort: ReasoningEffort = ReasoningEffort.HIGH,
 
-    /** 自动压缩阈值（v0.0.135）：设置页可改，默认 500k。 */
+    /** 自动压缩阈值：固定为默认上下文 200k token。 */
     val autoCompressTokens: Int = SettingsSnapshot.DEFAULT_AUTO_COMPRESS_TOKENS,
 
     /**
@@ -356,7 +359,9 @@ class ChatViewModel(
      * 从点发送到服务回报之间有几毫秒窗口。这段时间里连点两下发送，
      * 会启动两个服务、插两条助手消息、生成两遍——所以本地自己记一份。
      */
-    private var generationActive = false
+    private var generation = ChatGenerationState()
+
+    private var acceptStreamSnapshots = true
 
     /**
      * 当前在途生成对应的助手消息 id（**独立于** state 里的字段）。
@@ -364,11 +369,6 @@ class ChatViewModel(
      * state.streamingMessageId 会在消息落库终态时被清空，用它做追踪
      * 会漏掉「快照丢了但数据库已终态」这一情形，所以这里单独记一份。
      */
-    private var trackedStreamingId: Long? = null
-
-    /** 本次生成开始的时间戳（毫秒），用于「消息迟迟没进库」的兜底判定。 */
-    private var streamingStartedAt: Long = 0L
-
     /** 待发附件的本地自增 id。 */
     private var attachmentSeq = 0L
 
@@ -405,7 +405,11 @@ class ChatViewModel(
                     activeProviderId = s.activeProfileId,
                     modelOptions = profile?.availableModels().orEmpty(),
                     // 芯片上显示的名字：用户切过就用切后的，否则用配置的默认模型
-                    currentModel = _state.value.selectedModel.ifBlank { profile?.model.orEmpty() }
+                    currentModel = _state.value.selectedModel.ifBlank { profile?.model.orEmpty() },
+                    modelReady = chatModelAvailable(
+                        profileConfigured = profile?.isConfigured() == true,
+                        modelName = _state.value.selectedModel.ifBlank { profile?.model.orEmpty() }
+                    )
                 )
             }
         }
@@ -499,7 +503,7 @@ class ChatViewModel(
             runCatching { refreshModelOptions() }
             repository.observeMessages(session.id).collect { messages ->
                 val current = _state.value
-                val committedStream = current.streamingMessageId?.let { id ->
+                val committedStream = (current.streamingMessageId ?: generation.trackedMessageId)?.let { id ->
                     messages.firstOrNull { it.id == id && it.status != MessageStatus.STREAMING }
                 }
                 _state.value = current.copy(
@@ -511,6 +515,7 @@ class ChatViewModel(
                     visibleMessageCount = messages.count { !it.injected },
                     streamingMessageId = if (committedStream != null) null else current.streamingMessageId,
                     streamingContent = if (committedStream != null) null else current.streamingContent,
+                    generationStage = if (committedStream != null) null else current.generationStage,
                     canRetry = messages.lastOrNull()?.status == MessageStatus.FAILED
                 )
                 // **兜底复位**：数据库里那条助手消息已经落到终态
@@ -525,17 +530,15 @@ class ChatViewModel(
                 // 这正是用户报的「输出已经结束，却卡在终止按钮不让我发」。
                 //
                 // 数据库是唯一可信的事实来源，所以用它兜底。
-                val tracked = trackedStreamingId
+                val tracked = generation.trackedMessageId
                 val trackedMsg = tracked?.let { id -> messages.firstOrNull { it.id == id } }
                 val settled = trackedMsg != null && trackedMsg.status != MessageStatus.STREAMING
                 // 消息根本没进库（服务还没插上）也认为还没在跑，但要给服务
                 // 一点起跑时间——否则会在启动瞬间误判成「已结束」。
                 val vanished = tracked != null && trackedMsg == null &&
-                    System.currentTimeMillis() - streamingStartedAt > 1500L
-                if ((settled || vanished) && (current.isStreaming || generationActive)) {
-                    generationActive = false
-                    trackedStreamingId = null
-                    _state.value = _state.value.copy(isStreaming = false)
+                    System.currentTimeMillis() - generation.startedAt > 1500L
+                if ((settled || vanished) && generation.active) {
+                    resetGenerationState()
                 }
                 loadBubbleImages(messages)
             }
@@ -565,15 +568,9 @@ class ChatViewModel(
                 // - 当前没有生成中消息 → 只认「刚开始」的快照（finished=false），
                 //   已结束的旧快照（上一轮残留）直接忽略，否则会拿它去覆盖
                 //   本轮的状态（把「可重试」「被截断」写到不相干的会话上）。
-                val mine = if (currentId != null) {
-                    currentId == snap.assistantId
-                } else {
-                    !snap.finished
-                }
-                if (!mine) return@collect
+                if (!chatSnapshotApplies(snap, currentId, generation, acceptStreamSnapshots)) return@collect
                 if (snap.finished) {
-                    generationActive = false
-                    trackedStreamingId = null
+                    generation = generation.settled()
                     // 冻结期间结束时，残留的「生成中」帧必须清掉：
                     // 否则用户翻回底部，解冻补帧会把 isStreaming 重新置真、
                     // 内容倒回旧帧，界面从此卡在「停止」上（审查发现）。
@@ -639,12 +636,31 @@ class ChatViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            while (true) {
+                val current = _state.value
+                if (generation.active || current.isStreaming) {
+                    val recovered = recoverChatGeneration(
+                        generation = generation,
+                        isStreaming = current.isStreaming,
+                        serviceRunning = generationServiceRunning(
+                            serviceRunning = ChatGenerationService.isRunning(),
+                            runningSessionId = ChatGenerationService.runningSession(),
+                            currentSessionId = current.sessionId
+                        ),
+                        now = System.currentTimeMillis()
+                    )
+                    if (recovered != null) resetGenerationState()
+                }
+                delay(1_000L)
+            }
+        }
     }
 
     /** 把一条「生成中」的快照盖到当前会话状态上。冻结/解冻两条路共用这一份。 */
     private fun applyStreamingSnapshot(snap: ChatGenerationBus.Snapshot) {
-        generationActive = true
-        trackedStreamingId = snap.assistantId
+        if (!acceptStreamSnapshots) return
+        generation = generation.streaming(snap.assistantId)
         _state.value = _state.value.copy(
             isStreaming = true,
             streamingMessageId = snap.assistantId,
@@ -663,6 +679,16 @@ class ChatViewModel(
      */
     private var streamFrozen = false
     private var heldStreamSnapshot: ChatGenerationBus.Snapshot? = null
+
+    private fun resetGenerationState() {
+        generation = generation.settled()
+        heldStreamSnapshot = null
+        _state.value = _state.value.copy(
+            isStreaming = false,
+            streamingMessageId = null,
+            generationStage = null
+        )
+    }
 
     /** 界面根据「是否触底跟随」驱动；终态快照不受冻结影响（见收集器注释）。 */
     /**
@@ -853,6 +879,10 @@ class ChatViewModel(
         val options = profile.availableModels()
         _state.value = _state.value.copy(
             modelOptions = options,
+            modelReady = chatModelAvailable(
+                profileConfigured = profile.isConfigured(),
+                modelName = _state.value.selectedModel.ifBlank { profile.model }
+            ),
             // 芯片上显示的名字：用户切过就用切后的，否则用配置的默认模型
             currentModel = _state.value.selectedModel.ifBlank { profile.model }
         )
@@ -931,22 +961,27 @@ class ChatViewModel(
         // `generationActive` 是**本地**的在途守卫：`isStreaming` 由后台服务
         // 通过总线回报，服务启动到回报之间有几毫秒窗口——用户在这窗口里
         // 连点两下发送，就会启动两个服务、插两条助手消息、生成两遍。
-        if (current.isStreaming || current.loading || generationActive) {
+        if (current.loading) return
+        if (current.isStreaming || generation.active) {
             // **僵尸守卫自愈**：本地标记说「在生成」，但服务那边其实没有
             // 活着的任务（进程被杀、快照丢失、异常路径没清干净）。
             // 这时必须解锁，否则用户的消息被静默吞掉——
             // 表现就是「输出早结束了，却卡在停止按钮上不让我发」。
             // 刚发起的几秒内服务可能还没登记，别急着解锁（否则会双发）。
-            val since = System.currentTimeMillis() - streamingStartedAt
-            if (generationActive && !ChatGenerationService.isRunning() && since > 8000L) {
-                generationActive = false
-                trackedStreamingId = null
-                if (current.isStreaming) {
-                    _state.value = current.copy(isStreaming = false)
-                }
-            } else {
+            val recovered = recoverChatGeneration(
+                generation = generation,
+                isStreaming = current.isStreaming,
+                serviceRunning = generationServiceRunning(
+                    serviceRunning = ChatGenerationService.isRunning(),
+                    runningSessionId = ChatGenerationService.runningSession(),
+                    currentSessionId = current.sessionId
+                ),
+                now = System.currentTimeMillis()
+            )
+            if (recovered == null) {
                 return
             }
+            resetGenerationState()
         }
         val text = current.input.trim()
         // 还在准备中的附件不算数：用户可能刚点发送就点附件
@@ -1056,7 +1091,7 @@ class ChatViewModel(
             pendingLibraryFiles.clear()
             _state.value = _state.value.copy(libraryInjectionNames = emptyList())
 
-            runOnce(
+            runOnceGuarded(
                 profile = profile,
                 text = messageText,
                 attachments = ready.mapNotNull { it.prepared },
@@ -1084,7 +1119,7 @@ class ChatViewModel(
         val current = _state.value
         // 单飞守卫与 send() 同款：isStreaming 是服务回报的，点击到回报之间
         // 有窗口期，快速双击重试会跑两个生成（双倍烧 token）。
-        if (current.isStreaming || generationActive) return
+        if (current.isStreaming || generation.active) return
         val failed = when (val id = failedMessageId) {
             null -> current.messages.lastOrNull { it.role == ChatRole.ASSISTANT }
             else -> current.messages.lastOrNull { it.id == id && it.role == ChatRole.ASSISTANT }
@@ -1103,7 +1138,7 @@ class ChatViewModel(
             repository.deleteMessage(failed.id)
             // 在途标记的生命周期与 send() 一致：runOnce 内部置位（启动失败
             // 自己复位），正常路径由服务回报链清除——这里不碰它。
-            runOnce(profile, lastUser.content, emptyList(), isRetry = true)
+            runOnceGuarded(profile, lastUser.content, emptyList(), isRetry = true)
         }
     }
 
@@ -1119,7 +1154,7 @@ class ChatViewModel(
      */
     fun continueGeneration(stoppedMessageId: Long) {
         val current = _state.value
-        if (current.isStreaming || generationActive) return
+        if (current.isStreaming || generation.active) return
         val stopped = current.messages.lastOrNull {
             it.id == stoppedMessageId && it.role == ChatRole.ASSISTANT
         } ?: return
@@ -1132,7 +1167,7 @@ class ChatViewModel(
                 _state.value = _state.value.copy(needsApiKey = true)
                 return@launch
             }
-            runOnce(profile, ChatPrompts.CONTINUE, emptyList(), isRetry = true)
+            runOnceGuarded(profile, ChatPrompts.CONTINUE, emptyList(), isRetry = true)
         }
     }
 
@@ -1144,11 +1179,8 @@ class ChatViewModel(
         // 本地立即解锁：服务那边取消是异步的，如果这中间用户就点了发送，
         // 守卫会把消息吞掉。服务最终还会落一条 CANCELED 终态消息，
         // 界面随后从数据库读到，不影响正确性。
-        generationActive = false
-        trackedStreamingId = null
-        if (_state.value.isStreaming) {
-            _state.value = _state.value.copy(isStreaming = false)
-        }
+        resetGenerationState()
+        acceptStreamSnapshots = false
     }
 
     /**
@@ -1245,7 +1277,7 @@ class ChatViewModel(
             sessionId = sessionId,
             questionId = questionId,
             supportsVision = effectiveProfile.supportsVision,
-            visionToolAvailable = settingsStore.snapshotNow().visionConfigured,
+            visionToolAvailable = settingsStore.snapshotNow().llmConfigured,
             ocrToolAvailable = settingsStore.snapshotNow().ocrConfigured,
             // 批改指令与题目上下文拼进同一条 system 消息（ChatRepository）；
             // 不开批改时传空串——普通对话的上下文与 v0.0.33 逐字一致
@@ -1269,10 +1301,8 @@ class ChatViewModel(
         // **生成交给前台服务跑**：切后台 / 划掉任务时进程不会被回收，
         // 模型照样把答案跑完并落库（用户诉求：「让它在后台把它跑完」）。
         // 服务负责插助手消息、收流与落库，实时预览通过 [ChatGenerationBus] 回到界面。
-        generationActive = true
-        // 记下起点：助手消息是服务启动后才插库的，这里给「迟迟没进库」
-        // 的兜底判定一个参照点。
-        streamingStartedAt = System.currentTimeMillis()
+        generation = generation.starting(System.currentTimeMillis())
+        acceptStreamSnapshots = true
         // **乐观置位 isStreaming**：主按钮的图标完全由它决定——
         // 不置的话，从点发送到第一条总线快照送达（几百毫秒到几秒）之间，
         // 按钮显示的是灰色的「发送」，用户看着像没反应；
@@ -1289,11 +1319,33 @@ class ChatViewModel(
         }.onFailure {
             // 起不来（比如系统拦了前台服务启动）：解除在途标记并提示，
             // 否则界面永远停在「没有生成也没有错误」的怪状态。
-            generationActive = false
+            resetGenerationState()
+            acceptStreamSnapshots = false
             _events.trySend(ChatEvent.Error("无法启动后台生成：${it.message ?: it.javaClass.simpleName}"))
         }
         // 停止动作靠通知上的「停止」按钮，或界面上的停止按钮（见 [stop]）。
         // 这里不再 join：界面生命周期与生成解耦，界面先走也没关系。
+    }
+
+    private suspend fun runOnceGuarded(
+        profile: LlmProfile,
+        text: String,
+        attachments: List<PreparedAttachment>,
+        isRetry: Boolean,
+        grading: Boolean = false,
+        libraryPaths: List<String> = emptyList()
+    ) {
+        try {
+            runOnce(profile, text, attachments, isRetry, grading, libraryPaths)
+        } catch (cancelled: CancellationException) {
+            resetGenerationState()
+            throw cancelled
+        } catch (error: Throwable) {
+            resetGenerationState()
+            _events.trySend(
+                ChatEvent.Error("无法启动生成：${error.message ?: error.javaClass.simpleName}")
+            )
+        }
     }
 
     /** 开关会话联网搜索（模型面板）。写入即生效，下一轮对话带上。 */
@@ -1405,37 +1457,26 @@ class ChatViewModel(
             // 作为工具可以调用，模型自己决定用不用工具」。
             //
             // 这里只做一件事：**确认模型有办法读到图**。
-            // - 模型支持识图：图片本体直接随请求发出，不需要任何预处理；
-            // - 模型不识图但配了识图模型 / MinerU：它们分别是
-            //   describe_image / ocr_image 工具，模型按需调用；
-            // - 两者都没有：模型物理上读不到图，只能如实告诉用户。
+            // - 已配置大模型：图片本体始终直接随请求发出，由服务端判断视觉能力；
+            // - 同时配置了 MinerU：模型可按需调用 OCR 工具；
+            // - 都没有：模型物理上读不到图，只能如实告诉用户。
             //
             // 关键的一点：**图片附件仍然会进请求上下文**（见
             // `ChatRepository.attachmentManifest`），模型知道有图、
             // 知道该调哪个工具——早先这里预跑一次 MinerU，模型既看不到图、
             // 也拿不到工具，纯属白烧一次按页计费的额度。
             val profile = settings.activeProfile
-            val modelCanSee = profile?.supportsVision == true
-            val hasVisionTool = settings.visionConfigured
-            val hasOcrTool = settings.ocrConfigured
             val pending = repository.imageAttachmentsWithoutOcr(sessionId)
 
-            if (modelCanSee || pending.isEmpty()) {
-                _state.value = _state.value.copy(ocrStage = null, ocrNotice = null)
-                return
-            }
-            if (hasVisionTool || hasOcrTool) {
-                // 有工具可用：交给模型自己决定要不要读。
+            if (settings.llmConfigured || pending.isEmpty()) {
                 _state.value = _state.value.copy(ocrStage = null, ocrNotice = null)
                 return
             }
             // 没有任何一条能读到图的路径：如实告诉用户，别让模型对着空气瞎猜。
             _state.value = _state.value.copy(
                 ocrStage = null,
-                ocrNotice = "当前模型（${profile?.model ?: "未配置"}）看不到图片，" +
-                    "也没有配置识图模型或 MinerU，无法读取图片内容。" +
-                    "请到设置里配置识图模型（设置 → 大模型 → 识图模型），" +
-                    "或换用支持识图的模型。"
+                ocrNotice = "当前模型（${profile?.model ?: "未配置"}）无法读取图片。" +
+                    "请到设置中配置支持多模态的大模型，或配置 MinerU 后重试。"
             )
         } catch (cancelled: CancellationException) {
             _state.value = _state.value.copy(ocrStage = null)
@@ -1568,7 +1609,7 @@ class ChatViewModel(
      * T6 降级：把资料库文件加入待注入列表（发送时前置为当轮上下文）。
      *
      * v0.0.77：**扫描型 PDF 自动转页面图**。文本层读不出来的 PDF 只把
-     * 「读不出」塞给模型是废物——用户已经配好了识图模型 / OCR，那就该用：
+     * 「读不出」塞给模型是废物——用户已经配好了多模态大模型 / OCR，那就该用：
      * 页面栅格化后作为图片附件跟着这一轮一起发，模型自然会调工具去读。
      */
     fun addLibraryInjection(file: File) {

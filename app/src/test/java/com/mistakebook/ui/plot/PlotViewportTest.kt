@@ -1,6 +1,7 @@
 package com.mistakebook.ui.plot
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -94,5 +95,66 @@ class PlotViewportTest {
         assertEquals(400.0, square.xToPx(10.0, 400f), 1e-9)
         assertEquals("数据 y 越大，屏幕 y 越小", 0.0, square.yToPx(5.0, 200f), 1e-9)
         assertEquals(200.0, square.yToPx(-5.0, 200f), 1e-9)
+    }
+
+    @Test
+    fun `贴边曲线留出半个笔画且底部不会压到画布边缘`() {
+        val inset = 1.25f
+        val bounds = PlotViewport.contentBounds(400f, 300f, inset)
+        assertEquals(inset, bounds.left, 0f)
+        assertEquals(inset, bounds.top, 0f)
+        assertEquals(400f - inset, bounds.right, 0.001f)
+        assertEquals(300f - inset, bounds.bottom, 0.001f)
+        val bottomPoint = (bounds.top + (square.yMax - square.yMin) / square.ySpan * bounds.height).toFloat()
+        val halfStroke = inset
+        assertEquals(bounds.bottom, bottomPoint, 0.001f)
+        assertTrue("曲线中心必须在笔画覆盖范围之内", bottomPoint - halfStroke >= 0f)
+        assertTrue("底部不能出现跨画布的整条色带", bottomPoint + halfStroke <= 300f)
+        assertFalse(bounds.left < 0f || bounds.top < 0f || bounds.right > 400f || bounds.bottom > 300f)
+    }
+
+    @Test
+    fun `内容区坐标映射保持等比且上下边界顺序正确`() {
+        val bounds = PlotViewport.ContentBounds(10f, 20f, 410f, 320f)
+        assertEquals(10.0, square.xToPx(square.xMin, bounds), 1e-9)
+        assertEquals(210.0, square.xToPx(0.0, bounds), 1e-9)
+        assertEquals(410.0, square.xToPx(square.xMax, bounds), 1e-9)
+        assertEquals(320.0, square.yToPx(square.yMin, bounds), 1e-9)
+        assertEquals(170.0, square.yToPx(0.0, bounds), 1e-9)
+        assertEquals(20.0, square.yToPx(square.yMax, bounds), 1e-9)
+    }
+
+    @Test
+    fun `默认视口按留白后的内容区保持等比例`() {
+        val viewport = PlotViewport.default(400f, 200f, insetPx = 10f)
+        val xPerPixel = viewport.xSpan / 380f
+        val yPerPixel = viewport.ySpan / 180f
+        assertEquals(xPerPixel, yPerPixel, 1e-9)
+        assertEquals(0.0, (viewport.xMin + viewport.xMax) / 2.0, 1e-9)
+        assertEquals(0.0, (viewport.yMin + viewport.yMax) / 2.0, 1e-9)
+        val tiny = PlotViewport.default(2f, 2f, insetPx = 100f)
+        assertTrue(tiny.xSpan > 0.0 && tiny.ySpan > 0.0)
+    }
+
+    @Test
+    fun `缩放锚点先减去内容区起点`() {
+        val viewport = PlotViewport(-5.0, 5.0, -5.0, 5.0)
+        val bounds = PlotViewport.contentBounds(400f, 300f, 10f)
+        val anchorX = bounds.left + bounds.width * 0.25f
+        val anchorY = bounds.top + bounds.height * 0.75f
+        val dataX = viewport.xMin + (anchorX - bounds.left) / bounds.width * viewport.xSpan
+        val dataY = viewport.yMin + (bounds.bottom - anchorY) / bounds.height * viewport.ySpan
+        val zoomed = viewport.zoom(
+            2f,
+            anchorX - bounds.left,
+            anchorY - bounds.top,
+            bounds.width,
+            bounds.height
+        )
+        val zoomedBounds = PlotViewport.contentBounds(400f, 300f, 10f)
+        assertEquals(anchorX, zoomed.xToPx(dataX, zoomedBounds).toFloat(), 0.001f)
+        assertEquals(anchorX - bounds.left, (zoomed.xToPx(dataX, zoomedBounds) - zoomedBounds.left).toFloat(), 0.001f)
+        assertEquals(anchorY, zoomed.yToPx(dataY, zoomedBounds).toFloat(), 0.001f)
+        assertEquals(anchorY - bounds.top, (zoomed.yToPx(dataY, zoomedBounds) - zoomedBounds.top).toFloat(), 0.001f)
     }
 }

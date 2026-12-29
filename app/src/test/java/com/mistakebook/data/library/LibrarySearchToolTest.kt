@@ -17,7 +17,7 @@ import org.junit.Test
 class LibrarySearchToolTest {
 
     private fun hit(name: String, index: Int, text: String, score: Double = 0.9) =
-        LibrarySearchFusion.Hit(docName = name, chunkIndex = index, text = text, score = score)
+        LibrarySearch.Hit(docName = name, chunkIndex = index, text = text, score = score)
 
     @Test
     fun `工具定义要求先检索而不是整份读`() {
@@ -69,7 +69,8 @@ class LibrarySearchToolTest {
     fun `空结果给可执行提示`() {
         val text = LibraryTools.formatHits("不存在的话题", emptyList())
 
-        assertTrue("要说明可能没建索引", text.contains("建立索引"))
+        assertTrue("要说明只匹配本地连续关键词", text.contains("本地连续关键词匹配"))
+        assertFalse("不能再要求建立索引", text.contains("建立索引"))
         assertTrue("要带回查询词，便于模型复述", text.contains("不存在的话题"))
         assertFalse("不许静默返回空串", text.isBlank())
     }

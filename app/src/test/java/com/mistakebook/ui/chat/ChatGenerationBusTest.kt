@@ -69,6 +69,23 @@ class ChatGenerationBusTest {
     }
 
     @Test
+    fun `取消终态保留 canceled 标记`() = runBlocking {
+        ChatGenerationBus.clear()
+        ChatGenerationBus.publish(
+            ChatGenerationBus.Snapshot(
+                assistantId = 12L,
+                finished = true,
+                failed = false,
+                canceled = true
+            )
+        )
+        val snap = ChatGenerationBus.snapshot.first()
+        assertEquals(true, snap?.finished)
+        assertEquals(false, snap?.failed)
+        assertEquals(true, snap?.canceled)
+    }
+
+    @Test
     fun `clear 之后回到空`() = runBlocking {
         ChatGenerationBus.publish(ChatGenerationBus.Snapshot(assistantId = 1L, content = "x"))
         ChatGenerationBus.clear()

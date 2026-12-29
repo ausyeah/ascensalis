@@ -1,7 +1,7 @@
-# Ascensalis 交接上下文（v0.0.159 已发布，写给下一个接手的 agent）
+# Ascensalis 交接上下文（v0.0.159 发布基线）
 
 > 读完这一份即可继续工作，不需要回看历史会话。
-> 更新时间：2026-12-23。v0.0.159 已发布（CI 绿，签名 APK 已挂 Release）；同日按用户定稿把桌面图标定为「水墨山峰」，并修掉番茄钟通知栏的空心方块图标。
+> 更新时间：2026-12-29。v0.0.159 已发布版本的桌面图标与番茄钟通知图标已定稿；main 包含首次引导、设置精简、视觉优化、对话状态与函数画图等改动，验证结果见 `UI_OPTIMIZATION_REPORT.md`。
 >
 > **⚠ 模拟器一律用 MuMu Player**（用户 2026-12-23 明确要求）：自带搜狗输入法、用户能直接打中文。
 > 原 AVD `ascend35` 已删除，**不要重建**。完整手册见本文 §3。
@@ -12,8 +12,8 @@
 ## 1. 项目概况
 
 - **App**：Ascensalis（错题本 Android 应用），Kotlin + Jetpack Compose (Material3) + Room + DataStore + Retrofit/OkHttp(SSE) + kotlinx.serialization + CameraX + WebView(KaTeX)
-- **GitHub**：`ausyeah/ascensalis`（main 直推是既有节奏，不开 PR；打 tag 触发 CI 出签名 APK 挂 Release）
-- **唯一工作副本**：`C:/Users/26315/application/错题本/ascensalis`（本目录，HEAD 已推，工作树干净）
+- **GitHub**：`ausyeah/ascensalis`（main 直推是既有节奏，不开 PR；发布以实际 Release 元数据与附件为准）
+- **当前工作副本**：仓库根目录（main）
 - **当前版本**：versionCode 159 / "0.0.159"（`app/build.gradle.kts` 97-98 行；版本提交只准改这两行）
 - **本机 private 目录**：`local/`（gitignore）——模拟器工具 APK、测试素材 PDF、API Key 清单（`local/keys/api-keys.md`）、DataStore 备份。`错题本/` 上层还有 autopilot-wt、emu-shots 等历史杂物，与日常工作无关可忽略
 - 测试素材：`local/assets/ep_math1_mock.pdf`（6 页考研数学模拟卷，已推进模拟器 `/sdcard/Download/` 与资料库）
@@ -26,16 +26,20 @@
 4. 注释写「为什么」不写「是什么」；不新增 TODO/FIXME
 5. 中文提交信息，前缀 `fix:`/`feat:`/`docs:`/`chore:`；**版本号改动单独一个 commit 只动两行**
 6. `@Serializable` 持久化类（PosterContent/WorkData 等）加字段必须带默认值
-7. 每完成一个任务就推一次；用户说发版才打 tag
+7. 以用户当前指令为准：明确要求不提交时不 commit、不 push；只有用户要求发版时才 commit、push 并打 tag
 
-## 3. 本机环境（v0.0.131 时代实测可用）
+## 3. 本机环境（临时 JDK/SDK）
 
 ### 构建与测试（本机现在能跑）
 ```
-./gradlew assembleDebug --offline --no-configuration-cache
-./gradlew :app:localTest --offline --no-configuration-cache -I .localtest.init.gradle.kts
-# 当前基线：1928 用例，仅 13 个已知 layoutlib 截图基线失败（UiScreenshotTest×4、LazyReverseGeometryTest×5、SettingsLayoutScreenshotTest×4）——这是「全部通过」的定义
+$env:JAVA_HOME='C:\Users\26315\AppData\Local\Temp\ascensalis-temurin17\jdk\jdk-17.0.21.1+2'
+$env:ANDROID_HOME='C:\Users\26315\AppData\Local\Temp\ascensalis-android-sdk\sdk'
+$env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon -PprefillKeys=false
+.\gradlew.bat verifyPaparazziDebug --no-daemon -PprefillKeys=false
 ```
+
+环境变量仅对当前构建进程生效，不修改系统环境或 `local.properties`。最终数量与 APK 校验见 `UI_OPTIMIZATION_REPORT.md`。
 
 ### 模拟器：**MuMu Player**（唯一指定的模拟器，2026-12 起）
 
@@ -100,7 +104,7 @@ $dev = "127.0.0.1:16384"
   另：设 `GIT_TERMINAL_PROMPT=0` / `GCM_INTERACTIVE=never` 能让挂起变成立刻报错（但那样就没凭据了）——**先用 `gh auth status` 确认 token 存在，再走上面的 extraheader 路径**。
 
 ### API Key（全部见 `local/keys/api-keys.md`）
-- 已配置进模拟器 app：MinerU（拍题 OCR）、商汤（对话主渠道 + OCR 视觉槽）、Tavily（搜索）、OpenRouter（资料库 embedding）
+- 已配置进模拟器 app：MinerU（拍题 OCR）、商汤（对话主渠道 + OCR 视觉槽）、Tavily（搜索）；资料库 embedding 已移除，旧偏好键保留但不再使用
 - 已知坑：**商汤 flash 免费档 tpm/rpm 极小 → 429 是账号配额问题**；OpenRouter 免费上游偶发 502（换 nemotron-3 型号）
 
 ### 明文 DataStore 注入（配 key 的快捷法）
@@ -115,7 +119,7 @@ $dev = "127.0.0.1:16384"
 - **左滑三处统一**（`ui/common/SwipeReveal.kt`）：`SwipeActionBlock`（共享块）+ `swipeActionTileShape()`（四角全圆 16dp）+ `SwipeActionGap=0.dp`（紧贴拼贴）+ `SwipeRevealCoordinator`（互斥：同列表同时只开一行，页面销毁自动收回）。**叠画已废弃**（用户给了设计图：「）（这样的两个都是完整图形的拼贴」）；块顺序必须主操作在左、危险操作在右。契约测试：`SwipeActionGeometryTest`、`ChatToolsTest.历史行左滑露出三个动作`
 - **抽屉手势**：对话历史抽屉（ModalNavigationDrawer）内的行拖动必须 `enabled = drawerOpen`（否则抢抽屉开合手势 =「拉出卡住」）；右滑已收起行 → `closeDrawer()` 移交
 - **拍题识别 Key**：`RecognitionEngine.mineruMarkdown` 读 key 的顺序 = 激活渠道 profile.apiKey 优先、`settings.mineruKey` 兜底——**新加识别路径都要走这个顺序**，否则复现「配了 Key 却报没配」
-- **资料库 OCR 兜底**（v0.0.131）：扫描 PDF（对象流+无 ToUnicode 的 Word 导出卷）建索引时渲染页图 → 当前识别渠道逐页转写（`PdfPageRenderer` 共享渲染，上限 50 页）；`Progress.stage` 透出进度文案
+- **资料库检索**（2026-12-28）：`LibrarySearch` 直接读取正文做本地连续关键词检索，不再发 embedding 请求；扫描 PDF 跳过，不自动 OCR。`PdfPageRenderer` 仍由拍题 PDF 导入使用，`library_chunks` 表和数据库版本 13 保留以兼容旧数据
 - **会话数据安全**（v0.0.130）：chat_sessions **禁止整行 @Update**（并发丢更新）——一律定向 UPDATE（DAO 内注释有因）；归档清理双闸 `archivedAt < :before AND updatedAt < :before`；归档会话来信自动解归档
 - ChatHistorySheet 抽屉：`ModalNavigationDrawer` + BackHandler 优先关抽屉
 - Compose 高频坑（CI 翻过车）：awaitEachGesture 受限作用域不能直调挂起函数（snapTo 包 scope.launch）；stringResource 只能组合期调（onClick 协程里先 hoist）；AndroidView factory 只跑一次（用 remember+SideEffect 中转）；@Serializable 加字段带默认值
@@ -145,19 +149,21 @@ $dev = "127.0.0.1:16384"
 
 ## 5. 发版流程（用户说「发版」时）
 
-1. 全量 `localTest` 基线核对（13 个已知失败之外不许有红）
+1. 全量 `:app:testDebugUnitTest`、`verifyPaparazziDebug`、`:app:assembleDebug` 与 `git diff --check` 全部通过
 2. `app/build.gradle.kts` versionCode/versionName 递增（独立 commit）
-3. push main → `git tag vX.Y.Z && git push origin vX.Y.Z`（注意代理）
-4. 轮询 CI（API + `head_branch == tag`）到 success
-5. 验证 Release assets 有 `mistakebook-vX.Y.Z-android.apk` → PATCH 中文 release notes（body 写临时 json 再提交）
+3. 从发布提交重新构建、运行完整单元测试并验证 APK 元数据与签名
+4. push main → 创建并推送 annotated `vX.Y.Z` tag → 核对 tag 指向发布提交
+5. 用已登录的 `gh` 核对 Release 与附件；若自动发布产生临时 Release，只保留一个并以本地产物替换附件，再补中文 release notes
 6. 关闭对应 issue（修复说明 + APK 链接）
 
 ## 6. 当前状态与待办
 
-**已完成**（截至 2026-11-07，全部已推送）：
+**历史已完成**（截至 2026-11-07，均已推送；以下不是当前工作区状态）：
 - v0.0.131 发布：资料库扫描 PDF OCR 兜底、三处左滑统一叠画、新对话图标、桌面图标铺满
 - v0.0.131 后（未发版）：拍题识别 Key 读取修复、抽屉手势让行、左滑改完整图形拼贴 + 互斥协调器、重命名块色系统一、sensenova 直连、缝隙归零
 - README 全面重写 + 20 张截图（16 张新版重拍）
+
+**当前发布基线**（v0.0.159）：自动识别与 OCR 精简、固定上下文/防循环默认值、设置分组与视觉 token、对话按钮状态、函数表达式与画布裁剪修复；以 `UI_OPTIMIZATION_REPORT.md` 的最终验证为准。
 
 **待办 / 已知问题**：
 1. **商汤 flash 429**：账号配额问题——等窗口放行或用户提额后，重跑拍题全流程可入库一道题并补拍 README 的 edit-result / question-detail / print-options / home-questions / upload / final-pdf（这 6 张暂用旧版截图，界面差异极小）

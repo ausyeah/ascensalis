@@ -8,7 +8,6 @@ import com.mistakebook.data.prefs.AppFont
 import com.mistakebook.data.prefs.CornerStyle
 import com.mistakebook.data.prefs.FontScale
 import com.mistakebook.data.prefs.LlmProfile
-import com.mistakebook.data.prefs.NetworkMode
 import com.mistakebook.data.prefs.ReasoningEffort
 import com.mistakebook.data.prefs.SettingsSnapshot
 import com.mistakebook.data.prefs.SettingsStore
@@ -280,28 +279,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun selectImageProfile(id: String) = viewModelScope.launch { store.setActiveImageProfileId(id) }
 
-    /** 指定专门的识图模型（传 null 取消指定，回到默认识图路径）。 */
-    fun setVisionProfileId(id: String?) = viewModelScope.launch { store.setVisionProfileId(id) }
-
-    // 识图模型：独立多套，字段全由用户填（含模型名）
-    fun saveVisionProfile(profile: com.mistakebook.data.prefs.LlmProfile) =
-        viewModelScope.launch { store.upsertVisionProfile(profile) }
-
-    fun addVisionProfile(profile: com.mistakebook.data.prefs.LlmProfile) =
-        viewModelScope.launch { store.upsertVisionProfile(profile) }
-
-    fun deleteVisionProfile(id: String) = viewModelScope.launch { store.deleteVisionProfile(id) }
-
-    fun selectVisionProfile(id: String) = viewModelScope.launch { store.setActiveVisionProfileId(id) }
-
     // setMineruModelVersion / setOcrLanguage / setForceOcr 已随设置项移除。
     // 模型版本固定 vlm、语言固定 ch、强制 OCR 固定开启，写在 SettingsSnapshot 里。
-
-    fun setAttachImage(value: Boolean) = viewModelScope.launch { store.setAttachOriginalImage(value) }
-
-    /** 切换题目识别方式（MinerU / 大模型 / 自动）。 */
-    fun setRecognitionMode(value: com.mistakebook.data.prefs.RecognitionMode) =
-        viewModelScope.launch { store.setRecognitionMode(value) }
 
     fun setPrintIncludeImage(value: Boolean) = viewModelScope.launch {
         store.setPrintIncludeImage(value)
@@ -368,41 +347,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         store.setCornerStyle(corner)
     }
 
-    // ===== OCR 配置（v0.0.78） =====
-
-    fun setOcrProvider(provider: com.mistakebook.data.prefs.OcrProvider) = viewModelScope.launch {
-        store.setOcrProvider(provider)
-    }
-
-    fun setDeepseekOcrBaseUrl(value: String) = viewModelScope.launch {
-        store.setDeepseekOcrBaseUrl(value)
-    }
-
-    fun setDeepseekOcrApiKey(value: String) = viewModelScope.launch {
-        store.setDeepseekOcrApiKey(value)
-    }
-
-    fun setDeepseekOcrModel(value: String) = viewModelScope.launch {
-        store.setDeepseekOcrModel(value)
-    }
-
     /** 设置对话思考强度（下一次请求生效）。 */
     fun setReasoningEffort(effort: ReasoningEffort) = viewModelScope.launch {
         store.setReasoningEffort(effort)
     }
 
     // ---- 联网搜索（v0.0.43）：配置从模型面板挪进设置页 ----
-
-    /** 开关联网搜索（下一次请求生效）。 */
-    /** 自动压缩阈值（v0.0.135）。 */
-    fun setAutoCompressTokens(tokens: Int) = viewModelScope.launch {
-        store.setAutoCompressTokens(tokens)
-    }
-
-    /** 循环输出保护开关（v0.0.135）。 */
-    fun setLoopGuardEnabled(enabled: Boolean) = viewModelScope.launch {
-        store.setLoopGuardEnabled(enabled)
-    }
 
     fun setChatSearchEnabled(value: Boolean) = viewModelScope.launch {
         store.setChatSearchEnabled(value)
@@ -662,11 +612,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         modelsError.value = null
     }
 
-    /** 设置网络出口模式（系统代理 / 直连 / 自动）。 */
-    fun setNetworkMode(mode: NetworkMode) = viewModelScope.launch {
-        store.setNetworkMode(mode)
-    }
-
     /**
      * 拼人话错误。失败原因优先服务端 msg、其次异常 detail（见 [displayMessage]）——
      * 只读 serverMessage 会把「connect refused」「timeout」这类关键信息吞掉、
@@ -877,29 +822,16 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 publishOcrResult(draft.id, "请先填写 API Key", ok = false)
                 return@launch
             }
-            if (draft.type == com.mistakebook.data.prefs.OcrType.MINERU) {
-                val result = container.mineruClient.testConnection(draft.apiKey.trim())
+            if (draft.type != com.mistakebook.data.prefs.OcrType.MINERU) {
                 ocrTestingProfileId.value = null
-                val ok = result is com.mistakebook.net.ApiResult.Success
-                val msg = if (ok) "MinerU 连接成功" else (result.errorOrNull()?.displayMessage ?: "连接失败")
-                publishOcrResult(draft.id, msg, ok)
-            } else {
-                if (draft.model.isBlank()) {
-                    ocrTestingProfileId.value = null
-                    publishOcrResult(draft.id, "请填写模型名称（如 xopdeepseekocr）", ok = false)
-                    return@launch
-                }
-                val result = com.mistakebook.net.ocr.DeepSeekOcrEngine.testConnection(
-                    draft.normalized(),
-                    container.httpClient
-                )
-                ocrTestingProfileId.value = null
-                result.onSuccess { msg ->
-                    publishOcrResult(draft.id, msg, ok = true)
-                }.onFailure { err ->
-                    publishOcrResult(draft.id, err.message ?: "连接失败", ok = false)
-                }
+                publishOcrResult(draft.id, "已忽略旧 OCR 配置，请使用 MinerU", ok = false)
+                return@launch
             }
+            val result = container.mineruClient.testConnection(draft.apiKey.trim())
+            ocrTestingProfileId.value = null
+            val ok = result is com.mistakebook.net.ApiResult.Success
+            val msg = if (ok) "MinerU 连接成功" else (result.errorOrNull()?.displayMessage ?: "连接失败")
+            publishOcrResult(draft.id, msg, ok)
         }
     }
 

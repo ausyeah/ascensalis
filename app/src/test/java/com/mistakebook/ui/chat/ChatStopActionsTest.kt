@@ -62,7 +62,7 @@ class ChatStopActionsTest {
         // 所以界面上看不到这句话，模型看得到。
         assertTrue(
             "继续必须走 retry 的通道（不落库、不进气泡）",
-            vm.contains("runOnce(profile, ChatPrompts.CONTINUE, emptyList(), isRetry = true)")
+            vm.contains("runOnceGuarded(profile, ChatPrompts.CONTINUE, emptyList(), isRetry = true)")
         )
         assertTrue("正在流式的那条没有「继续」可言", vm.contains("if (stopped.status == MessageStatus.STREAMING) return"))
     }

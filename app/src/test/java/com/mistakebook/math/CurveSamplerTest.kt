@@ -49,14 +49,39 @@ class CurveSamplerTest {
         )
         assertTrue(segments.isNotEmpty())
         val points = segments.flatten()
-        assertTrue("抛物线应该有很多点，实际 ${points.size}", points.size > 100)
-        // 映射后所有点都该落在画布内（y 被夹到窗口里）
+        assertTrue("折线应保留完整的左右两端", points.size >= 4)
+        assertEquals("左端 x=-2", 0.0, points.first().x, 0.01)
+        assertEquals("右端 x=2", 600.0, points.last().x, 0.01)
+        points.zipWithNext { start, end ->
+            assertTrue("折线必须从左向右", end.x >= start.x)
+        }
+        points.forEach { point ->
+            val worldX = point.x / 600.0 * 4.0 - 2.0
+            val worldY = (400.0 - point.y) / 400.0 * 6.0 - 1.0
+            assertTrue(
+                "折线顶点应落在抛物线 y=x² 上：x=$worldX, y=$worldY",
+                abs(worldY - worldX * worldX) < 0.02
+            )
+        }
+        val descending = points.filter { it.x < 300.0 }
+        val ascending = points.filter { it.x > 300.0 }
+        assertTrue("顶点左侧应下降", descending.zipWithNext().all { (start, end) -> end.y >= start.y })
+        assertTrue("顶点右侧应上升", ascending.zipWithNext().all { (start, end) -> end.y <= start.y })
+        val centerSegment = points.zipWithNext().firstOrNull { (start, end) ->
+            start.x <= 300.0 && end.x >= 300.0
+        }
+        assertTrue("折线必须跨过顶点横坐标", centerSegment != null)
+        val (start, end) = centerSegment!!
+        val ratio = (300.0 - start.x) / (end.x - start.x)
+        val centerY = start.y + ratio * (end.y - start.y)
+        val expectedCenterY = 400.0 - (0.0 + 1.0) / 6.0 * 400.0
+        assertEquals("顶点附近不能因去重产生折角", expectedCenterY, centerY, 0.02)
+        // 映射后所有点都该落在画布内（超出窗口的线段已在交点处裁剪）
         points.forEach { point ->
             assertTrue("越界：${point.x},${point.y}", point.x in -1.0..601.0 && point.y in -1.0..401.0)
         }
         // y=x² 在 [-2,2] 上取值 0..4 → 映射后 py 从 ≈333 一直到 ≈67。
-        // （不直接断言「顶点那一点存在」：像素去重会丢掉移动极慢的中段点。）
-        // 注意像素方向：py 从**顶部**量，所以 y=0 在 py≈333（靠下）、y=4 在 py≈67（靠上）。
+        // 像素方向：py 从顶部量，所以 y=0 在 py≈333（靠下）、y=4 在 py≈67（靠上）。
         assertTrue("顶点 y=0 应在 py≈333（靠下），实际最大 py=${points.maxOf { it.y }}",
             points.maxOf { it.y } > 320)
         assertTrue("最高点 y=4 应在 py≈67（靠上），实际最小 py=${points.minOf { it.y }}",

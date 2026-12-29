@@ -33,6 +33,42 @@ class ChatPrimaryActionTest {
     }
 
     @Test
+    fun `生成中只有就绪附件也可以 steer`() {
+        assertEquals(
+            ChatPrimaryAction.STEER,
+            chatPrimaryAction(streaming = true, hasInput = false, hasReadyAttachment = true)
+        )
+    }
+
+    @Test
+    fun `生成中准备中的附件不触发 steer`() {
+        assertEquals(
+            ChatPrimaryAction.STOP,
+            chatPrimaryAction(streaming = true, hasInput = false, hasReadyAttachment = false)
+        )
+    }
+
+    @Test
+    fun `模型不可用时不发送也不 steer`() {
+        assertEquals(
+            ChatPrimaryAction.SEND,
+            chatPrimaryAction(streaming = false, hasInput = true, modelAvailable = false)
+        )
+        assertEquals(
+            ChatPrimaryAction.STOP,
+            chatPrimaryAction(streaming = true, hasInput = true, modelAvailable = false)
+        )
+        assertFalse(
+            chatPrimaryEnabled(
+                ChatPrimaryAction.SEND,
+                hasInput = true,
+                hasReadyAttachment = true,
+                modelAvailable = false
+            )
+        )
+    }
+
+    @Test
     fun `停止与 steer 永远可点`() {
         assertTrue(chatPrimaryEnabled(ChatPrimaryAction.STOP, hasInput = false, hasReadyAttachment = false))
         assertTrue(chatPrimaryEnabled(ChatPrimaryAction.STEER, hasInput = false, hasReadyAttachment = false))
@@ -48,5 +84,12 @@ class ChatPrimaryActionTest {
         assertTrue(chatPrimaryEnabled(ChatPrimaryAction.SEND, hasInput = true, hasReadyAttachment = false))
         // 只带了图没打字也要能发（附件本身就是内容）
         assertTrue(chatPrimaryEnabled(ChatPrimaryAction.SEND, hasInput = false, hasReadyAttachment = true))
+    }
+
+    @Test
+    fun `模型名与供应商配置共同决定发送可用性`() {
+        assertTrue(chatModelAvailable(profileConfigured = true, modelName = "deepseek-flash"))
+        assertFalse(chatModelAvailable(profileConfigured = true, modelName = " "))
+        assertFalse(chatModelAvailable(profileConfigured = false, modelName = "deepseek-flash"))
     }
 }

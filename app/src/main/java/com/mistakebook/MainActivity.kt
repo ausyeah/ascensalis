@@ -25,11 +25,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.mistakebook.data.prefs.SettingsSnapshot
 import com.mistakebook.data.prefs.ThemeMode
 import com.mistakebook.review.ReviewScheduler
 import com.mistakebook.ui.common.RichText
 import com.mistakebook.ui.theme.MistakeBookTheme
+import com.mistakebook.ui.onboarding.SetupConfiguration
+import com.mistakebook.ui.onboarding.SetupGuideScreen
 import kotlinx.coroutines.launch
 import com.mistakebook.R
 
@@ -120,9 +121,9 @@ class MainActivity : ComponentActivity() {
         }
         val probeRender = BuildConfig.DEBUG && intent?.getBooleanExtra(EXTRA_PROBE_RENDER, false) == true
         setContent {
-            val settings by container.settingsStore.settings.collectAsState(initial = SettingsSnapshot())
+            val settings by container.settingsStore.settings.collectAsState(initial = null)
             val systemInDark = isSystemInDarkTheme()
-            val isDark = when (settings.themeMode) {
+            val isDark = when (settings?.themeMode ?: ThemeMode.SYSTEM) {
                 ThemeMode.SYSTEM -> systemInDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -137,16 +138,37 @@ class MainActivity : ComponentActivity() {
             }
             MistakeBookTheme(
                 darkTheme = isDark,
-                accent = settings.accentTone,
-                fontScale = settings.fontScale,
-                font = settings.font,
-                corner = settings.cornerStyle
+                accent = settings?.accentTone ?: com.mistakebook.data.prefs.AccentTone.DEFAULT,
+                fontScale = settings?.fontScale ?: com.mistakebook.data.prefs.FontScale.DEFAULT,
+                font = settings?.font ?: com.mistakebook.data.prefs.AppFont.DEFAULT,
+                corner = settings?.cornerStyle ?: com.mistakebook.data.prefs.CornerStyle.DEFAULT
             ) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    if (probeRender) {
-                        ProbeRichTextScreen(container.mathRenderer)
-                    } else {
-                        MistakeBookNavHost(container = container, filterDueRequest = dueFilterRequest.intValue)
+                    val snapshot = settings
+                    when {
+                        probeRender -> ProbeRichTextScreen(container.mathRenderer)
+                        snapshot == null -> Text(
+                            text = stringResource(R.string.setup_loading),
+                            modifier = Modifier.padding(24.dp),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        SetupConfiguration.shouldShowSetupGuide(snapshot) -> SetupGuideScreen(
+                            snapshot = snapshot,
+                            onSaveMineruKey = { key ->
+                                val profile = SetupConfiguration.mineruProfile(snapshot, key)
+                                container.settingsStore.setMineruKey(key)
+                                container.settingsStore.upsertOcrProfile(profile)
+                                container.settingsStore.setActiveOcrProfileId(profile.id)
+                            },
+                            onSaveLlm = { profile ->
+                                container.settingsStore.upsertProfile(profile)
+                                container.settingsStore.setActiveProfileId(profile.id)
+                            }
+                        )
+                        else -> MistakeBookNavHost(
+                            container = container,
+                            filterDueRequest = dueFilterRequest.intValue
+                        )
                     }
                 }
             }

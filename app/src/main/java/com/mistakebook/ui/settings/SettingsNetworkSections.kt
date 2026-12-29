@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -69,6 +71,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.getValue
@@ -100,73 +103,13 @@ import com.mistakebook.data.prefs.MAX_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.MIN_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.LlmProfile
 import com.mistakebook.data.chat.ChatSearchProvider
-import com.mistakebook.data.prefs.NetworkMode
 import com.mistakebook.data.prefs.ReasoningEffort
-import com.mistakebook.data.prefs.RecognitionMode
 import com.mistakebook.data.prefs.ThemeMode
 import com.mistakebook.data.prefs.UsageSnapshot
 import com.mistakebook.data.prefs.formatCount
 import com.mistakebook.domain.ErrorReason
-
-/**
- * 网络代理分区：系统代理 / 直连 / 自动。
- *
- * 用户诉求：「mineru 走代理就会说没网，把它改成直连吧，在设置里面加一个
- * 网络代理怎么走的设置」。三种模式与主题三卡片的选法保持一致，
- * 选中即写入，下一个请求生效（见 [com.mistakebook.net.NetworkRouter]）。
- */
-@Composable
-internal fun NetworkProxySection(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel
-) {
-    SettingsGroup(title = stringResource(R.string.settings_network_title)) {
-        Text(
-            text = stringResource(R.string.settings_network_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ThemeOptionCard(
-                title = stringResource(R.string.settings_network_system),
-                icon = Icons.Default.Public,
-                selected = state.snapshot.networkMode == NetworkMode.SYSTEM,
-                onClick = { viewModel.setNetworkMode(NetworkMode.SYSTEM) },
-                modifier = Modifier.weight(1f)
-            )
-            ThemeOptionCard(
-                title = stringResource(R.string.settings_network_direct),
-                icon = Icons.Default.WifiOff,
-                selected = state.snapshot.networkMode == NetworkMode.DIRECT,
-                onClick = { viewModel.setNetworkMode(NetworkMode.DIRECT) },
-                modifier = Modifier.weight(1f)
-            )
-            ThemeOptionCard(
-                title = stringResource(R.string.settings_network_auto),
-                icon = Icons.Default.BrightnessAuto,
-                selected = state.snapshot.networkMode == NetworkMode.AUTO,
-                onClick = { viewModel.setNetworkMode(NetworkMode.AUTO) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        val hintText = when (state.snapshot.networkMode) {
-            NetworkMode.SYSTEM -> stringResource(R.string.settings_network_hint_system)
-            NetworkMode.DIRECT -> stringResource(R.string.settings_network_hint_direct)
-            NetworkMode.AUTO -> stringResource(R.string.settings_network_hint_auto)
-        }
-        Text(
-            text = hintText,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
+import com.mistakebook.ui.common.AppTextField
+import com.mistakebook.ui.theme.LocalAppSpacing
 
 /**
  * 联网搜索分区（v0.0.43）。
@@ -181,30 +124,31 @@ internal fun SearchProviderSection(
     viewModel: SettingsViewModel
 ) {
     val snapshot = state.snapshot
+    val spacing = LocalAppSpacing.current
     SettingsGroup(title = stringResource(R.string.settings_search_title)) {
         Text(
             text = stringResource(R.string.settings_search_desc),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(spacing.md))
         SwitchRow(
             label = stringResource(R.string.settings_search_enabled),
             checked = snapshot.chatSearchEnabled,
             onChange = viewModel::setChatSearchEnabled
         )
         if (snapshot.chatSearchEnabled) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(spacing.md))
             Text(
                 text = stringResource(R.string.settings_search_provider),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(spacing.sm))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
             ) {
                 FilterChip(
                     selected = snapshot.chatSearchProvider == ChatSearchProvider.DEEPSEEK,
@@ -219,7 +163,7 @@ internal fun SearchProviderSection(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(spacing.sm))
             Text(
                 text = if (snapshot.chatSearchProvider == ChatSearchProvider.DEEPSEEK) {
                     stringResource(R.string.settings_search_deepseek_hint)
@@ -229,94 +173,65 @@ internal fun SearchProviderSection(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            val context = LocalContext.current
+            val officialUrl = if (snapshot.chatSearchProvider == ChatSearchProvider.DEEPSEEK) {
+                "https://platform.deepseek.com/api_keys"
+            } else {
+                "https://app.tavily.com/home"
+            }
+            Text(
+                text = if (snapshot.chatSearchProvider == ChatSearchProvider.DEEPSEEK) {
+                    stringResource(R.string.settings_search_deepseek_steps)
+                } else {
+                    stringResource(R.string.settings_search_tavily_steps)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                modifier = Modifier.heightIn(min = spacing.control),
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse(officialUrl)
+                            )
+                        )
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            context,
+                            R.string.setup_open_link_failed,
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            ) {
+                Text(stringResource(R.string.settings_search_get_key))
+            }
             // DeepSeek 出口也配独立 Key：与 Tavily 对等的可配置形态。
             // 留空时执行层自动回退到已配置的 DeepSeek 模型 Key（pickSearchKey），
             // 所以这里是「增强配置」而非「必填」——用别家大模型对话时
             // 单独填一把，搜索服务照常走 DeepSeek 官方 Search API。
             if (snapshot.chatSearchProvider == ChatSearchProvider.DEEPSEEK) {
-                Spacer(Modifier.height(10.dp))
-                PasswordField(
+                Spacer(Modifier.height(spacing.md))
+                AppTextField(
                     label = stringResource(R.string.settings_search_deepseek_key),
                     value = snapshot.deepseekSearchApiKey,
-                    onValueChange = viewModel::setDeepseekSearchApiKey
+                    onValueChange = viewModel::setDeepseekSearchApiKey,
+                    secret = true
                 )
             }
             if (snapshot.chatSearchProvider == ChatSearchProvider.TAVILY) {
-                Spacer(Modifier.height(10.dp))
-                PasswordField(
+                Spacer(Modifier.height(spacing.md))
+                AppTextField(
                     label = stringResource(R.string.settings_search_tavily_key),
                     value = snapshot.tavilyApiKey,
-                    onValueChange = viewModel::setTavilyApiKey
+                    onValueChange = viewModel::setTavilyApiKey,
+                    secret = true
                 )
                 TavilyQuotaBlock(state = state, viewModel = viewModel)
             }
         }
-    }
-}
-
-/**
- * 上下文与防循环分区（v0.0.135，用户：「设置里面加 2 个对话相关功能：
- * ①压缩上下文可以自己设置多大的时候压缩；②防止循环输出的小心思，
- * 循环输出就会触发中断」）。
- *
- * 两件事都发生在「发请求之前/请求之中」，跟搜索/代理同属网络行为
- * 一侧，放这个文件而不是外观文件。
- */
-@Composable
-internal fun ContextLoopSection(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel
-) {
-    val snapshot = state.snapshot
-    SettingsGroup(title = stringResource(R.string.settings_context_title)) {
-        Text(
-            text = stringResource(R.string.settings_context_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = stringResource(R.string.settings_context_threshold),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SettingsSnapshot.AUTO_COMPRESS_TOKEN_OPTIONS.forEach { tokens ->
-                FilterChip(
-                    selected = snapshot.autoCompressTokens == tokens,
-                    onClick = { viewModel.setAutoCompressTokens(tokens) },
-                    label = {
-                        Text(
-                            text = "${tokens / 10_000}" +
-                                stringResource(R.string.settings_context_unit)
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = stringResource(R.string.settings_loop_title),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = stringResource(R.string.settings_loop_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        SwitchRow(
-            label = stringResource(R.string.settings_loop_enabled),
-            checked = snapshot.loopGuardEnabled,
-            onChange = viewModel::setLoopGuardEnabled
-        )
     }
 }

@@ -99,28 +99,11 @@ import com.mistakebook.data.prefs.MAX_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.MIN_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.LlmProfile
 import com.mistakebook.data.chat.ChatSearchProvider
-import com.mistakebook.data.prefs.NetworkMode
 import com.mistakebook.data.prefs.ReasoningEffort
-import com.mistakebook.data.prefs.RecognitionMode
 import com.mistakebook.data.prefs.ThemeMode
 import com.mistakebook.data.prefs.UsageSnapshot
 import com.mistakebook.data.prefs.formatCount
 import com.mistakebook.domain.ErrorReason
-
-@Composable
-internal fun MineruParamsSection(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel
-) {
-    SettingsGroup(title = stringResource(R.string.settings_mineru_params)) {
-        SwitchRow(
-            label = stringResource(R.string.settings_attach_image),
-            checked = state.snapshot.attachOriginalImage,
-            onChange = viewModel::setAttachImage
-        )
-    }
-}
-
 
 @Composable
 internal fun PrintDefaultsSection(

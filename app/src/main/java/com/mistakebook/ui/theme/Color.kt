@@ -65,6 +65,15 @@ val PaperBadBgDark = Color(0xFF301214)
 val PaperWarnDark = Color(0xFFFE9A00)
 val PaperWarnBgDark = Color(0xFF312108)
 
+val CurveBlueLight = Color(0xFF1B4ED8)
+val CurveRedLight = Color(0xFFC62828)
+val CurveGreenLight = Color(0xFF2E7D32)
+val CurvePurpleLight = Color(0xFF6A1B9A)
+val CurveBlueDark = Color(0xFF8AB4FF)
+val CurveRedDark = Color(0xFFFF8A80)
+val CurveGreenDark = Color(0xFF81C784)
+val CurvePurpleDark = Color(0xFFCE93D8)
+
 // 兼容既有错题本模块的色值别名（映射到当前设计系统）
 val BrandBlue = PaperPrimary
 val BrandBlueDark = PaperPrimaryDark

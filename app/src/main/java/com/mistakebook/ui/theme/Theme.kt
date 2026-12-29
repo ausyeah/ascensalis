@@ -17,6 +17,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.mistakebook.ui.theme.LocalAppColorRoles
+import com.mistakebook.ui.theme.LocalAppElevation
+import com.mistakebook.ui.theme.LocalAppMotion
+import com.mistakebook.ui.theme.LocalAppSpacing
+import com.mistakebook.ui.theme.appColors
 
 // ==========================================================
 // 色槽映射：语义槽位只有一套，明暗两份值。
@@ -234,14 +239,20 @@ fun MistakeBookTheme(
 
     CompositionLocalProvider(
         LocalDarkTheme provides darkTheme,
-        LocalCornerScale provides corner.scale
+        LocalCornerScale provides corner.scale,
+        LocalAppSpacing provides AppSpacing(),
+        LocalAppElevation provides AppElevation(),
+        LocalAppMotion provides AppMotion()
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = appTypography(fontScale.scale, fontFamilyOf(font)),
             shapes = zincShapes(corner),
-            content = content
-        )
+        ) {
+            CompositionLocalProvider(LocalAppColorRoles provides appColors()) {
+                content()
+            }
+        }
     }
 }
 

@@ -67,10 +67,12 @@ class QuestionContextCardContractTest {
 
         assertTrue(
             "入口图标必须是对话气泡（用户一眼认出「这是去聊天的」）",
-            src.contains("Icons.Default.Chat,")
+            src.contains("Icons.AutoMirrored.Filled.Chat,") ||
+                src.contains("Icons.Default.Chat,")
         )
         assertFalse(
-            "不允许退回 AutoAwesome 魔法星星：它只表示「AI」这一个侧面",
+            "不允许退回自动镜像图标或魔法星星：它们只表示「AI」这一个侧面",
+            src.contains("Icons.AutoMirrored.Filled.AutoAwesome") ||
             src.contains("Icons.Default.AutoAwesome")
         )
         assertTrue(

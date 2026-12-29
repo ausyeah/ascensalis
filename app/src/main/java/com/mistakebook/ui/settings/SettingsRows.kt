@@ -99,30 +99,34 @@ import com.mistakebook.data.prefs.MAX_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.MIN_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.LlmProfile
 import com.mistakebook.data.chat.ChatSearchProvider
-import com.mistakebook.data.prefs.NetworkMode
 import com.mistakebook.data.prefs.ReasoningEffort
-import com.mistakebook.data.prefs.RecognitionMode
 import com.mistakebook.data.prefs.ThemeMode
 import com.mistakebook.data.prefs.UsageSnapshot
 import com.mistakebook.data.prefs.formatCount
 import com.mistakebook.domain.ErrorReason
+import com.mistakebook.ui.common.AppTextField
+import com.mistakebook.ui.theme.LocalAppSpacing
+import com.mistakebook.ui.theme.appColors
 
 @Composable
 internal fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    val spacing = LocalAppSpacing.current
+    val colors = appColors()
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
-        shape = MaterialTheme.shapes.small,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            .padding(bottom = spacing.md),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.outline)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(spacing.lg)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(spacing.md))
             content()
         }
     }
@@ -306,7 +310,8 @@ internal fun TestButton(
     result: String?,
     resultOk: Boolean
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val spacing = LocalAppSpacing.current
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
         Box(modifier = Modifier.height(BUTTON_HEIGHT)) {
             if (loading) {
                 Row(
@@ -318,7 +323,7 @@ internal fun TestButton(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(spacing.sm))
                     Text(
                         text = stringResource(R.string.settings_testing),
                         style = MaterialTheme.typography.bodySmall
@@ -343,28 +348,11 @@ internal fun TestButton(
 
 
 /** 按钮统一高度，避免加载态切换时行高跳动。 */
-internal val BUTTON_HEIGHT = 40.dp
+internal val BUTTON_HEIGHT = 48.dp
 
 
 @Composable
 internal fun PasswordField(label: String, value: String, onValueChange: (String) -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        visualTransformation = if (visible) {
-            VisualTransformation.None
-        } else {
-            PasswordVisualTransformation()
-        },
-        trailingIcon = {
-            TextButton(onClick = { visible = !visible }) {
-                Text(if (visible) "隐藏" else "显示")
-            }
-        },
-        modifier = Modifier.fillMaxWidth()
-    )
+    AppTextField(value = value, onValueChange = onValueChange, label = label, secret = true)
 }
 

@@ -61,7 +61,7 @@ class Version80FeaturesContractTest {
     }
 
     @Test
-    fun `设置页已更名为 OCR 配置`() {
+    fun `设置页 OCR 分组明确使用 MinerU API Key`() {
         val settingsSrc = readSource("app/src/main/java/com/mistakebook/ui/settings/SettingsScreen.kt")
         assertTrue(
             "设置分组标题必须更名为 OCR 配置（文案已外移到 strings.xml）",
@@ -70,7 +70,7 @@ class Version80FeaturesContractTest {
         assertFalse("设置分组标题不得保留 MinerU 配置", settingsSrc.contains("title = \"MinerU 配置\""))
 
         val stringsSrc = readSource("app/src/main/res/values/strings.xml")
-        assertTrue("strings 资源中 settings_mineru_key 必须更名为 OCR API Key", stringsSrc.contains("<string name=\"settings_mineru_key\">OCR API Key</string>"))
+        assertTrue("strings 资源中 settings_mineru_key 必须明确为 MinerU API Key", stringsSrc.contains("<string name=\"settings_mineru_key\">MinerU API Key</string>"))
     }
 
     @Test

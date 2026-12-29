@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mistakebook.R
+import com.mistakebook.ui.theme.LocalAppSpacing
+import com.mistakebook.ui.theme.appColors
 
 /**
  * 可收起的设置分组卡片（v0.0.51 T8，v0.0.52 全局互斥）。
@@ -58,6 +61,8 @@ internal fun CollapsibleSettingsGroup(
     nested: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
+    val colors = appColors()
     val isExpanded = expandedGroupTitle == title
 
     val header: @Composable () -> Unit = {
@@ -68,7 +73,8 @@ internal fun CollapsibleSettingsGroup(
                     // 全局互斥：点已展开的组 = 收起；点其他组 = 展开它并顶掉上一个
                     expandedGroupTitle = if (isExpanded) null else title
                 }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .heightIn(min = spacing.control)
+                .padding(horizontal = spacing.lg, vertical = spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -99,7 +105,7 @@ internal fun CollapsibleSettingsGroup(
             AnimatedVisibility(visible = isExpanded) {
                 Column(
                     modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                        .padding(start = spacing.lg, end = spacing.lg, bottom = spacing.md)
                 ) {
                     content()
                 }
@@ -109,7 +115,7 @@ internal fun CollapsibleSettingsGroup(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 10.dp),
+                .padding(bottom = spacing.md),
             shape = MaterialTheme.shapes.medium,
             // 卡槽浮底一级 + 1dp 描边 + 零阴影；收起态直接用不透明的
             // 次级面（半透明叠层在浅色暖卡上会透出下层内容，显得脏）
@@ -120,12 +126,12 @@ internal fun CollapsibleSettingsGroup(
                     MaterialTheme.colorScheme.surfaceVariant
                 }
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            border = BorderStroke(1.dp, colors.outline)
         ) {
             header()
             AnimatedVisibility(visible = isExpanded) {
                 Column(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    modifier = Modifier.padding(start = spacing.lg, end = spacing.lg, bottom = spacing.lg)
                 ) {
                     content()
                 }
@@ -161,12 +167,14 @@ internal fun SettingsCategoryCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     content: @Composable () -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
+    val colors = appColors()
     val isExpanded = expandedCategoryTitle == title
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = spacing.md),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = if (isExpanded) {
@@ -175,7 +183,7 @@ internal fun SettingsCategoryCard(
                 MaterialTheme.colorScheme.surfaceVariant
             }
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, colors.outline)
     ) {
         Row(
             modifier = Modifier
@@ -185,7 +193,8 @@ internal fun SettingsCategoryCard(
                     // 换分类 = 换上下文，类内展开态从头开始
                     expandedGroupTitle = null
                 }
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .heightIn(min = spacing.control)
+                .padding(horizontal = spacing.lg, vertical = spacing.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -198,7 +207,7 @@ internal fun SettingsCategoryCard(
                 },
                 modifier = Modifier.size(26.dp)
             )
-            Spacer(modifier = Modifier.size(12.dp))
+            Spacer(modifier = Modifier.size(spacing.md))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -222,7 +231,7 @@ internal fun SettingsCategoryCard(
             )
         }
         AnimatedVisibility(visible = isExpanded) {
-            Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+            Column(modifier = Modifier.padding(start = spacing.sm, end = spacing.sm, bottom = spacing.md)) {
                 content()
             }
         }

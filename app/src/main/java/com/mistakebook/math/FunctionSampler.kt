@@ -89,8 +89,8 @@ object FunctionSampler {
      * 1. 非有限值（`ln(-1)`、`1/0`）——这一点没有定义；
      * 2. 相邻两点跳变超过窗口高度的 [POLE_JUMP_FACTOR] 倍——`tan(x)` 跨极点，
      *    连起来就是一条假竖直渐近线；
-     * 3. 超出窗口的点先**夹到边框**（曲线看起来顶到框沿），此时若紧接着
-     *    跳到另一侧，同样按 2 断开。
+     * 3. 超出窗口的线段按矩形窗口**裁剪到交点**。不能把窗口外的点夹到
+     *    边框：持续在窗口外的 `y=x` 会因此变成一条贴底边的假水平线。
      */
     fun segments(
         values: List<Double>,
@@ -105,10 +105,11 @@ object FunctionSampler {
         val span = yMax - yMin
         val out = ArrayList<List<Pt>>()
         var current = ArrayList<Pt>()
-        var lastDrawnY = Double.NaN
         var prevValue = Double.NaN
+        var prevX = Double.NaN
 
         values.forEachIndexed { index, value ->
+            val x = xAt(index, values.size, xMin, xMax)
             val finite = value.isFinite()
             val jump = finite && prevValue.isFinite() &&
                 (
@@ -129,19 +130,73 @@ object FunctionSampler {
                 prevValue = value
                 return@forEachIndexed
             }
-            prevValue = value
-            val py = mapY(value.coerceIn(yMin, yMax))
-            // 最后一点永远画：否则曲线右端会因为「和上一点太近」被削掉半像素
-            if (current.isNotEmpty() && abs(py - lastDrawnY) < DUPLICATE_PIXEL_DELTA &&
-                index != values.lastIndex
-            ) {
-                return@forEachIndexed
+            if (finite && prevValue.isFinite()) {
+                val clipped = clipSegment(
+                    prevX, prevValue, x, value, xMin, xMax, yMin, yMax
+                )
+                if (clipped != null) {
+                    val start = FunctionSampler.Pt(mapX(clipped[0]), mapY(clipped[1]))
+                    val end = FunctionSampler.Pt(mapX(clipped[2]), mapY(clipped[3]))
+                    appendPoint(current, start)
+                    appendPoint(current, end)
+                } else if (current.isNotEmpty()) {
+                    out += current
+                    current = ArrayList()
+                }
             }
-            current.add(Pt(mapX(xAt(index, values.size, xMin, xMax)), py))
-            lastDrawnY = py
+            prevValue = value
+            prevX = x
         }
         if (current.isNotEmpty()) out += current
         return out
+    }
+
+    private fun appendPoint(points: MutableList<Pt>, point: Pt) {
+        val last = points.lastOrNull()
+        if (last != null &&
+            abs(point.x - last.x) < DUPLICATE_PIXEL_DELTA &&
+            abs(point.y - last.y) < DUPLICATE_PIXEL_DELTA
+        ) {
+            points[points.lastIndex] = point
+            return
+        }
+        points.add(point)
+    }
+
+    /** Liang-Barsky 矩形裁剪；完全在窗口外返回 null，不制造贴边线段。 */
+    private fun clipSegment(
+        x0: Double,
+        y0: Double,
+        x1: Double,
+        y1: Double,
+        xMin: Double,
+        xMax: Double,
+        yMin: Double,
+        yMax: Double
+    ): DoubleArray? {
+        val dx = x1 - x0
+        val dy = y1 - y0
+        var enter = 0.0
+        var exit = 1.0
+        fun clip(p: Double, q: Double): Boolean {
+            if (p == 0.0) return q >= 0.0
+            val ratio = q / p
+            if (p < 0.0) {
+                if (ratio > exit) return false
+                if (ratio > enter) enter = ratio
+            } else {
+                if (ratio < enter) return false
+                if (ratio < exit) exit = ratio
+            }
+            return true
+        }
+        if (!clip(-dx, x0 - xMin) || !clip(dx, xMax - x0) ||
+            !clip(-dy, y0 - yMin) || !clip(dy, yMax - y0)
+        ) return null
+        return doubleArrayOf(
+            x0 + enter * dx, y0 + enter * dy,
+            x0 + exit * dx, y0 + exit * dy
+        )
     }
 
     /**

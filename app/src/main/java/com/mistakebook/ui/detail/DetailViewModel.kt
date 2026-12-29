@@ -265,7 +265,7 @@ class DetailViewModel(
                 return@launch
             }
             val snapshot = container.settingsStore.snapshotNow()
-            if (!snapshot.mineruConfigured || !snapshot.llmConfigured) {
+              if (!snapshot.llmConfigured) {
                 onResult(ReRecognizeResult.Failed("请先到设置填写 API Key"))
                 return@launch
             }

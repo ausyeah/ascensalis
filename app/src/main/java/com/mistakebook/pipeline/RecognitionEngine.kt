@@ -33,8 +33,7 @@ class RecognitionEngine(
     private val settingsStore: SettingsStore,
     private val files: com.mistakebook.data.AppFiles,
     // 阶段文案写入 CaptureTask 落库后由进度页原样展示；本层无 Composable 作用域，从资源解析。
-    private val appContext: android.content.Context,
-    private val ocrEngineDeps: com.mistakebook.net.ocr.OcrEngineDeps? = null
+    private val appContext: android.content.Context
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<Long>(Channel.UNLIMITED)
@@ -117,14 +116,7 @@ class RecognitionEngine(
             if (!task.markdown.isNullOrBlank()) {
                 taskRepository.setStage(taskId, "已有识别结果，跳过重新识别…", now)
                 val cached = task.markdown
-                val bundle0 = refineWithLlm(taskId, task, cached, settingsStore.snapshotNow())
-                taskRepository.finish(
-                    id = taskId,
-                    markdown = cached,
-                    refinedJson = DraftBundleCodec.encode(bundle0),
-                    questionCount = bundle0.questions.size,
-                    now = System.currentTimeMillis()
-                )
+                refineAndFinish(taskId, task, cached, settingsStore.snapshotNow())
                 return
             }
             val settings = settingsStore.snapshotNow()
@@ -137,11 +129,8 @@ class RecognitionEngine(
                 RecognitionPlan.Mineru
             } else {
                 RecognitionPlan.decide(
-                    mode = settings.recognitionMode,
                     mineruConfigured = settings.mineruConfigured,
-                    supportsVision = settings.activeProfile?.supportsVision == true,
-                    visionConfigured = settings.visionConfigured,
-                    modelName = settings.activeProfile?.model.orEmpty()
+                    llmConfigured = settings.llmConfigured
                 )
             }
 
@@ -154,26 +143,6 @@ class RecognitionEngine(
                     file = file,
                     settings = settings,
                     profile = settings.activeProfile
-                )
-                finishWith(taskId, bundle)
-                return
-            }
-
-            // 用**用户单独配置的识图模型**直连看图。
-            if (plan is RecognitionPlan.VisionDirect) {
-                val vision = settings.visionProfile
-                    ?: throw PipelineException(
-                        com.mistakebook.net.ApiError(
-                            kind = com.mistakebook.net.ApiErrorKind.NO_KEY,
-                            serverMessage = "尚未配置识图模型（设置 → 大模型 → 识图模型）。"
-                        )
-                    )
-                val bundle = recognizeWithVisionLlm(
-                    taskId = taskId,
-                    task = task,
-                    file = file,
-                    settings = settings,
-                    profile = vision
                 )
                 finishWith(taskId, bundle)
                 return
@@ -205,29 +174,28 @@ class RecognitionEngine(
                                         serverMessage = "OCR 识别超时（${MINERU_RECOGNIZE_TIMEOUT_MS / 1000} 秒），已转用大模型识别。"
                                     )
                                 )
-                                refineWithLlm(taskId, task, markdown, settings)
+                                refineAndFinish(taskId, task, markdown, settings)
+                                true
                             }
 
-                            RecognitionPlan.Route.CURRENT_LLM -> recognizeWithVisionLlm(
-                                taskId = taskId,
-                                task = task,
-                                file = file,
-                                settings = settings,
-                                profile = settings.activeProfile
-                            )
+                            RecognitionPlan.Route.CURRENT_LLM -> {
+                                val bundle = recognizeWithVisionLlm(
+                                    taskId = taskId,
+                                    task = task,
+                                    file = file,
+                                    settings = settings,
+                                    profile = settings.activeProfile
+                                )
+                                finishWith(taskId, bundle)
+                                true
+                            }
 
-                            RecognitionPlan.Route.VISION_LLM -> recognizeWithVisionLlm(
-                                taskId = taskId,
-                                task = task,
-                                file = file,
-                                settings = settings,
-                                profile = settings.visionProfile
-                            )
                         }
                     }
-                    val bundle = result.getOrNull()
-                    if (bundle != null) {
-                        finishWith(taskId, bundle)
+                    result.exceptionOrNull()?.let { error ->
+                        if (error is CancellationException) throw error
+                    }
+                    if (result.getOrNull() == true) {
                         return
                     }
                     failures += routeFailureText(route, result.exceptionOrNull())
@@ -294,9 +262,7 @@ class RecognitionEngine(
      *
      * `files/mineru/{taskId}/` 识别完永不回收的话，备份体积随识别次数
      * 线性膨胀。规则分两层：
-     * - **result.zip 总是删**：体积大头，且 DB 里已有 task.markdown 缓存，
-     *   zip 对重试毫无价值（重试走 markdown 缓存跳过 MinerU）；
-     * - **整目录删除仅当 markdown 已无残留的相对图片引用**（搜不到
+         * - **整目录删除仅当 markdown 已无残留的相对图片引用**（搜不到
      *   `](images/` 子串）：downloadAndExtract 只把**复制成功**的图片
      *   路径改写成绝对路径，复制失败的仍指向 mineru/ 内相对路径，
      *   整目录删掉会让这些引用变死链。markdown 干净才删整目录，
@@ -305,7 +271,6 @@ class RecognitionEngine(
     private suspend fun cleanupMineruTemp(taskId: Long) {
         val dir = files.mineruDir(taskId)
         if (!dir.exists()) return
-        runCatching { java.io.File(dir, "result.zip").delete() }
         val markdown = taskRepository.findById(taskId)?.markdown.orEmpty()
         if (!markdown.contains("](images/")) {
             dir.deleteRecursively()
@@ -382,7 +347,7 @@ class RecognitionEngine(
      * 自动回落链里某一条路失败时的一句话说明。
      *
      * 用户要看到的是「每条路各为什么不行」，而不是一句笼统的
-     * 「识别失败」——否则他不知道该去配 MinerU 还是去配识图模型。
+     * 「识别失败」——否则他不知道该检查 MinerU 还是当前大模型。
      */
     private fun routeFailureText(
         route: RecognitionPlan.Route,
@@ -391,7 +356,6 @@ class RecognitionEngine(
         val name = when (route) {
             RecognitionPlan.Route.MINERU -> "MinerU"
             RecognitionPlan.Route.CURRENT_LLM -> "当前大模型直连"
-            RecognitionPlan.Route.VISION_LLM -> "识图模型直连"
         }
         val detail = when (error) {
             is PipelineException -> error.apiError.serverMessage.ifBlank { "调用失败" }
@@ -408,20 +372,6 @@ class RecognitionEngine(
         file: File,
         settings: SettingsSnapshot
     ): String {
-        val ocrProfile = settings.activeOcrProfile
-        if (ocrProfile != null && ocrProfile.type == com.mistakebook.data.prefs.OcrType.OPENAI_VISION && ocrEngineDeps != null) {
-            val engine = com.mistakebook.net.ocr.OcrEngine.forSettings(settings, ocrEngineDeps)
-            taskRepository.setStatusIfParsing(taskId, System.currentTimeMillis())
-            taskRepository.setStage(taskId, "正在调用 ${ocrProfile.displayName()} 识别题目…", System.currentTimeMillis())
-            val result = engine.recognizeText(file, settings) { stage ->
-                taskRepository.setStatusIfParsing(taskId, System.currentTimeMillis())
-                taskRepository.setStage(taskId, stage, System.currentTimeMillis())
-            }
-            return when (result) {
-                is com.mistakebook.net.ApiResult.Success -> result.data
-                is com.mistakebook.net.ApiResult.Failure -> throw PipelineException(result.error)
-            }
-        }
         return mineruMarkdown(taskId, task, file, settings)
     }
 
@@ -466,7 +416,7 @@ class RecognitionEngine(
     }
 
     /**
-     * **大模型直连识别**（v0.0.44）：可识图模型直接看原图，一步输出结构化题目。
+     * **大模型直连识别**：当前多模态大模型直接看原图，一步输出结构化题目。
      *
      * 与「MinerU 出文字 → 再整理」的两步路线相比：少一次外部依赖
      * （没有 MinerU Key 也能用）、少一次网络往返，模型自己对图片里的
@@ -480,22 +430,10 @@ class RecognitionEngine(
         task: CaptureTask,
         file: File,
         settings: SettingsSnapshot,
-        /** 用哪个模型看图：当前默认模型，或用户单独配置的识图模型。 */
+        /** 统一使用当前已配置的大模型。 */
         profile: com.mistakebook.data.prefs.LlmProfile?
     ): DraftBundle {
         val active = profile ?: throw PipelineException(noProfileError())
-        if (!active.supportsVision) {
-            // 正常情况下 decide() 已经把这条路堵死了；这里是纵深防御——
-            // 用户可能在任务排队期间换了模型，执行时必须再验一次。
-            throw PipelineException(
-                com.mistakebook.net.ApiError(
-                    kind = com.mistakebook.net.ApiErrorKind.NO_KEY,
-                    serverMessage = "当前模型（${active.model}）不支持识图，" +
-                        "无法直接识别图片。请在设置里切换到识图模型，" +
-                        "或把识别方式改成「自动」/「仅 MinerU」。"
-                )
-            )
-        }
         taskRepository.setStatus(taskId, TaskStatus.PARSING, System.currentTimeMillis())
         taskRepository.setStage(taskId, "大模型识图中…", System.currentTimeMillis())
         val raw = llmClient.refineJson(
@@ -504,8 +442,7 @@ class RecognitionEngine(
             userPrompt = PromptTemplates.visionUserPrompt(),
             imageFile = file,
             longEdgePx = settings.imageLongEdgePx,
-            // 直连路径**必须**带图：图就是输入。这与「整理时附带原图核对」
-            // （attachOriginalImage）是两个不同的设置，别混。
+            // 直连路径始终携带原图；旧识图模型与识别方式设置不再参与。
             attachImage = true
         )
         return when (raw) {
@@ -544,7 +481,7 @@ class RecognitionEngine(
             error.kind == com.mistakebook.net.ApiErrorKind.AUTH
         if (!suspicious) return base
         return "$base。若反复失败，可能是「$model」实际不支持识图：" +
-            "请到设置里关掉该模型的识图开关，或把识别方式改回「仅 MinerU」。"
+            "请在设置中改用支持多模态的大模型，或配置 MinerU 后重试。"
     }
 
     private suspend fun refineWithLlm(
@@ -555,7 +492,7 @@ class RecognitionEngine(
     ): DraftBundle {
         val profile = settings.activeProfile ?: throw PipelineException(noProfileError())
         val truncated = MarkdownTruncator.truncate(markdown)
-        val attachImage = settings.attachOriginalImage && task.sourceType == CaptureTask.SOURCE_IMAGE
+        val attachImage = task.sourceType == CaptureTask.SOURCE_IMAGE
         // 任何来源都按「可能多题」提示：一张照片/一页 PDF 里经常并列多道题，
         // 之前只对批量与文本 PDF 开启，导致单图场景全部揉进一道题。
         val system = PromptTemplates.systemPrompt(multiQuestion = true, attachImage = attachImage)

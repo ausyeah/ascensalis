@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -131,8 +132,11 @@ import com.mistakebook.ui.common.SwipeRevealCoordinator
 import com.mistakebook.ui.common.SwipeActionBlockWidth
 import com.mistakebook.ui.common.SwipeActionJunctionRadius
 import com.mistakebook.ui.common.SwipeRevealSpring
+import com.mistakebook.ui.common.AppContentContainer
 import com.mistakebook.ui.common.swipeRevealContentAlpha
 import com.mistakebook.ui.common.swipeRevealProgress
+import com.mistakebook.ui.theme.LocalAppSpacing
+import com.mistakebook.ui.theme.appColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -169,6 +173,8 @@ fun HomeScreen(
 ) {
     val viewModel: HomeViewModel = containerViewModel(container) { HomeViewModel(it) }
     val state by viewModel.uiState.collectAsState()
+    val spacing = LocalAppSpacing.current
+    val colors = appColors()
     val questionListState = rememberLazyListState()
     var arrangedQuestionIds by remember { mutableStateOf<List<Long>?>(null) }
     var draggedQuestionId by remember { mutableStateOf<Long?>(null) }
@@ -292,8 +298,8 @@ fun HomeScreen(
     fun pickFromGallery() {
         scope.launch {
             val snapshot = container.settingsStore.snapshotNow()
-            if (!snapshot.mineruConfigured || !snapshot.llmConfigured) {
-                mineruMissing = !snapshot.mineruConfigured
+            if (!snapshot.llmConfigured) {
+                mineruMissing = false
                 llmMissing = !snapshot.llmConfigured
                 showKeyGate = true
                 return@launch
@@ -325,7 +331,7 @@ fun HomeScreen(
                         )
                     },
                     text = { Text(stringResource(R.string.home_open_chat)) },
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    modifier = Modifier.padding(bottom = spacing.md)
                 )
                 ExtendedFloatingActionButton(
                     onClick = { showAddSheet = true },
@@ -338,7 +344,8 @@ fun HomeScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+        AppContentContainer(modifier = Modifier.padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize()) {
             // 搜索栏 + 错题本专属操作（打印/周报/导图/统计）同一行：
             // 这些入口只服务错题本，从顶栏挪到搜索栏右侧，顶栏四个 Tab
             // 从此位置恒定，翻页不抖动；搜索栏让出部分宽度给它们。
@@ -346,9 +353,9 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = spacing.screen, vertical = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
                 OutlinedTextField(
                     value = state.keyword,
@@ -380,7 +387,7 @@ fun HomeScreen(
                         if (state.keyword.isNotEmpty()) {
                             IconButton(
                                 onClick = { viewModel.setKeyword("") },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(spacing.control)
                             ) {
                                 Icon(
                                     Icons.Default.Close,
@@ -400,7 +407,7 @@ fun HomeScreen(
                         unfocusedBorderColor = Color.Transparent
                     )
                 )
-                IconButton(onClick = onOpenPrint, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onOpenPrint, modifier = Modifier.size(spacing.control)) {
                     Icon(
                         imageVector = Icons.Default.Print,
                         contentDescription = stringResource(R.string.home_action_print),
@@ -409,7 +416,7 @@ fun HomeScreen(
                     )
                 }
                 // AI 学习周报：诊断 + 建议，与打印/对话并列的轻量入口
-                IconButton(onClick = { showWeeklyReport = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { showWeeklyReport = true }, modifier = Modifier.size(spacing.control)) {
                     Icon(
                         imageVector = Icons.Default.Insights,
                         contentDescription = stringResource(R.string.weekly_report_title),
@@ -418,7 +425,7 @@ fun HomeScreen(
                     )
                 }
                 // 思维导图（F4）：知识体系 + 薄弱分支标红
-                IconButton(onClick = { showMindmap = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { showMindmap = true }, modifier = Modifier.size(spacing.control)) {
                     Icon(
                         imageVector = Icons.Default.AccountTree,
                         contentDescription = stringResource(R.string.mindmap_title),
@@ -427,7 +434,7 @@ fun HomeScreen(
                     )
                 }
                 // 错题统计（F5）：错因/难度/学科/知识点分布
-                IconButton(onClick = { showStats = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { showStats = true }, modifier = Modifier.size(spacing.control)) {
                     Icon(
                         imageVector = Icons.Default.BarChart,
                         contentDescription = stringResource(R.string.stats_title),
@@ -457,9 +464,10 @@ fun HomeScreen(
                     state = questionListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp
+                        start = spacing.screen, end = spacing.screen,
+                        top = spacing.xs, bottom = spacing.xxl + spacing.control + spacing.lg
                     ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(spacing.md)
                 ) {
                     // 当天日期在**整个列表范围内**算一次即可。
                     // 注意这里不能用 remember：LazyColumn 的 content 是
@@ -576,6 +584,8 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
     }
 
     // 全屏看图：与对话/详情同一套（双指缩放、拖动、长按存图、点一下退出）
@@ -1178,16 +1188,18 @@ private fun QuestionCard(
     onReorderEnd: () -> Unit,
     onClick: () -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
+    val colors = appColors()
     Card(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         // 卡 = 面浮底一级（surfaceContainerLow）+ 1dp 描边 + 零阴影：
         // 浅色底 #FCFCFC 上白卡靠描边划界，深色近黑上 111 卡同理
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Row(modifier = Modifier.padding(10.dp)) {
+        Row(modifier = Modifier.padding(spacing.md)) {
             QuestionThumb(
                 imagePath = question.printImagePath,
                 contentDescription = stringResource(R.string.edit_original_image),
@@ -1198,11 +1210,11 @@ private fun QuestionCard(
                 // 兜底成文字封面，列表里不至于是一整列空白格。
                 fallbackText = question.stem
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(spacing.md))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SubjectDot(subjectName = subjectName)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(spacing.sm))
                     Text(
                         text = subjectName ?: "未分类",
                         style = MaterialTheme.typography.labelSmall,
@@ -1218,16 +1230,16 @@ private fun QuestionCard(
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(spacing.xs))
                 // 标题优先（用户可自定义 / 大模型生成），没有标题才回退显示题干摘要
                 Text(
                     text = question.displayTitle,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.height(42.dp)
+                    modifier = Modifier.heightIn(min = 44.dp)
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(spacing.xs))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ErrorReasonChip(reason = question.errorReason)
                     Spacer(Modifier.width(8.dp))

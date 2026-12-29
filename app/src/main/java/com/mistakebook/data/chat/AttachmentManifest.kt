@@ -13,7 +13,7 @@ import com.mistakebook.domain.AttachmentKind
  * 拆开看是三件事叠在一起：
  * 1. 图片本体（base64 data URL）在模型不识图时被丢掉——这是对的，
  *    发了也只会得到「不支持图片」的报错；
- * 2. OCR 文字只在「没配识图模型」时才预塞——于是配了识图模型时，
+ * 2. OCR 文字只在当前大模型不可用时才预塞——于是当前大模型可看图时，
  *    模型既看不到图、也拿不到文字；
  * 3. **模型根本不知道这条消息里有过附件**——没有附件清单，
  *    它就不会想到去调 describe_image / ocr_image。
@@ -32,7 +32,7 @@ object AttachmentManifest {
     /**
      * 生成附件清单。
      *
-     * @param visionToolAvailable 是否提供了识图工具（describe_image）。
+     * @param visionToolAvailable 当前大模型是否可读图（describe_image）。
      * @param ocrToolAvailable 是否提供了 OCR 工具（ocr_image）。
      */
     fun build(

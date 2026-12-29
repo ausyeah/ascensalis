@@ -6,14 +6,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.TableChart
@@ -43,6 +47,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -60,11 +66,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.mistakebook.R
-import com.mistakebook.data.library.LibrarySearchFusion
+import com.mistakebook.data.library.LibrarySearch
 import com.mistakebook.data.library.LibraryStore
-import com.mistakebook.net.llm.EmbeddingConfig
+import com.mistakebook.ui.common.AppContentContainer
+import com.mistakebook.ui.common.AppTextField
+import com.mistakebook.ui.theme.LocalAppSpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,12 +79,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import androidx.compose.foundation.background
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * 资料库管理页（v0.0.51 T6，v0.0.55 反馈补 docx/pdf 与导入文件名修复）。
@@ -94,12 +96,12 @@ import androidx.compose.ui.text.style.TextOverflow
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
-    container: com.mistakebook.di.AppContainer,
     filesDir: File,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val spacing = LocalAppSpacing.current
     val root = remember { LibraryStore.ensureDir(filesDir) }
     var files by remember { mutableStateOf(LibraryStore.list(root)) }
     var editing by remember { mutableStateOf<File?>(null) } // 预览/编辑的文件
@@ -108,47 +110,27 @@ fun LibraryScreen(
     var deleteTarget by remember { mutableStateOf<File?>(null) }
     var newName by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var menuTarget by remember { mutableStateOf<File?>(null) }
 
-    // 向量检索（v0.0.113）：查询词非空时列表区切换成语义搜索结果
+    // 本地关键词检索：查询词非空时列表区切换为搜索结果。
     var query by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<LibrarySearchFusion.Hit>>(emptyList()) }
+    var searchResults by remember { mutableStateOf<List<LibrarySearch.Hit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
-    val indexProgress by container.libraryIndexer.progress.collectAsState()
-    // v0.0.119：向量化三项各自可填；地址/Key 留空才回退到对话配置
-    var embeddingConfig by remember { mutableStateOf(EmbeddingConfig()) }
 
     fun refresh() {
         files = LibraryStore.list(root)
     }
 
-    // 进入页面拉一次已保存的向量化配置
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        embeddingConfig = container.settingsStore.embeddingConfigNow()
-        // 索引进度是内存态，重启后回到 Idle；进页面读一次库把数字补回来
-        container.libraryIndexer.hydrate()
-    }
-
-    fun runSearch(text: String) {
-        query = text
-        if (text.isBlank()) {
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
             searchResults = emptyList()
-            return
+            return@LaunchedEffect
         }
-        scope.launch {
-            searching = true
-            val profile = runCatching { container.settingsStore.snapshotNow().activeProfile }.getOrNull()
-            val config = container.settingsStore.embeddingConfigNow()
-            searchResults = container.libraryIndexer.search(text, config, profile)
+        searching = true
+        try {
+            searchResults = LibrarySearch.search(root, query)
+        } finally {
             searching = false
-        }
-    }
-
-    fun reindex() {
-        if (indexProgress.running) return
-        scope.launch {
-            val profile = runCatching { container.settingsStore.snapshotNow().activeProfile }.getOrNull()
-            container.settingsStore.setEmbeddingConfig(embeddingConfig)
-            container.libraryIndexer.reindex(embeddingConfig, profile)
         }
     }
 
@@ -216,7 +198,7 @@ fun LibraryScreen(
                     onClick = { importLauncher.launch(arrayOf("*/*")) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    modifier = Modifier.padding(bottom = spacing.md)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.library_import))
                 }
@@ -230,44 +212,46 @@ fun LibraryScreen(
             }
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+        AppContentContainer(modifier = Modifier.padding(padding)) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
             Text(
                 text = stringResource(R.string.library_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = spacing.screen, vertical = spacing.sm)
             )
 
-            // 向量检索卡片（v0.0.113）：模型名 + 建立索引 + 进度/状态
-            LibraryIndexCard(
-                config = embeddingConfig,
-                onConfigChange = { embeddingConfig = it },
-                progress = indexProgress,
-                hasFiles = files.isNotEmpty(),
-                onSave = {
-                    scope.launch { container.settingsStore.setEmbeddingConfig(embeddingConfig) }
-                },
-                onIndex = { reindex() }
-            )
-
-            // 语义搜索框：非空时列表区切换为搜索结果
-            OutlinedTextField(
+            // 搜索框：非空时列表区切换为本地搜索结果。
+            AppTextField(
                 value = query,
-                onValueChange = { runSearch(it) },
+                onValueChange = { query = it },
+                label = stringResource(R.string.library_search_label),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                placeholder = { Text(stringResource(R.string.library_search_hint)) },
-                singleLine = true,
-                trailingIcon = {
-                    if (searching) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
+                    .padding(horizontal = spacing.screen, vertical = spacing.xs),
+                helper = stringResource(R.string.library_search_hint)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screen),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (searching) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(spacing.md),
+                        strokeWidth = 2.dp
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    TextButton(
+                        onClick = { query = "" },
+                        modifier = Modifier.heightIn(min = spacing.control)
+                    ) {
+                        Text(stringResource(R.string.action_clear))
                     }
                 }
-            )
+            }
 
             if (query.isNotBlank()) {
                 // 搜索结果区
@@ -275,13 +259,10 @@ fun LibraryScreen(
                     searching -> Unit
                     searchResults.isEmpty() -> {
                         Text(
-                            text = stringResource(
-                                if (indexProgress.chunks == 0) R.string.library_search_need_model
-                                else R.string.library_search_empty
-                            ),
+                            text = stringResource(R.string.library_search_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(24.dp)
+                            modifier = Modifier.padding(spacing.xl)
                         )
                     }
                     else -> {
@@ -289,14 +270,14 @@ fun LibraryScreen(
                             text = stringResource(R.string.library_search_section),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = spacing.screen, vertical = spacing.xs)
                         )
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(searchResults, key = { it.docName + "#" + it.chunkIndex }) { hit ->
                                 ListItem(
                                     headlineContent = {
                                         Text(
-                                            text = hit.docName + " · #" + hit.chunkIndex,
+                                            text = hit.docName,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -309,7 +290,7 @@ fun LibraryScreen(
                                         )
                                     },
                                     modifier = Modifier.clickable {
-                                        editing = java.io.File(root, hit.docName)
+                                        LibraryStore.resolveLibraryPath(root, hit.docName)?.let { editing = it }
                                     }
                                 )
                             }
@@ -324,7 +305,7 @@ fun LibraryScreen(
                     text = stringResource(R.string.library_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp)
+                    modifier = Modifier.padding(spacing.xl)
                 )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -348,20 +329,40 @@ fun LibraryScreen(
                                 Text("${formatLibrarySize(file.length())} · ${libraryFileTypeLabel(file.name)} · $stamp")
                             },
                             trailingContent = {
-                                Row {
-                                    IconButton(onClick = {
-                                        newName = file.name
-                                        renameTarget = file
-                                    }) {
+                                Box {
+                                    IconButton(
+                                        onClick = { menuTarget = file },
+                                        modifier = Modifier.size(spacing.control)
+                                    ) {
                                         Icon(
-                                            Icons.Default.DriveFileRenameOutline,
-                                            contentDescription = stringResource(R.string.library_rename)
+                                            Icons.Default.MoreVert,
+                                            contentDescription = stringResource(R.string.library_file_actions)
                                         )
                                     }
-                                    IconButton(onClick = { deleteTarget = file }) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = stringResource(R.string.library_delete)
+                                    DropdownMenu(
+                                        expanded = menuTarget == file,
+                                        onDismissRequest = { menuTarget = null }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.library_rename)) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                menuTarget = null
+                                                newName = file.name
+                                                renameTarget = file
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.library_delete)) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Delete, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                menuTarget = null
+                                                deleteTarget = file
+                                            }
                                         )
                                     }
                                 }
@@ -370,6 +371,7 @@ fun LibraryScreen(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -397,7 +399,7 @@ fun LibraryScreen(
             onDismissRequest = { showNewDialog = false },
             title = { Text(stringResource(R.string.library_new)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                     OutlinedTextField(
                         value = newFileName,
                         onValueChange = { newFileName = it },
@@ -526,6 +528,7 @@ private fun LibraryPreviewDialog(
     onClose: () -> Unit,
     onSave: ((String) -> Unit)?
 ) {
+    val spacing = LocalAppSpacing.current
     var draft by remember(file) { mutableStateOf<String?>(null) }
     var truncated by remember(file) { mutableStateOf(false) }
     LaunchedEffect(file) {
@@ -553,7 +556,7 @@ private fun LibraryPreviewDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(spacing.xs))
                     SelectionContainer {
                         Text(
                             text = content,
@@ -570,7 +573,7 @@ private fun LibraryPreviewDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(spacing.xs))
                 }
                 OutlinedTextField(
                     value = content,
@@ -635,129 +638,4 @@ private fun formatLibrarySize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
     else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-}
-
-
-/**
- * 向量检索卡：接口地址 / Key / 模型名 + 「保存」+「建立索引」+ 状态行。
- *
- * 为什么放在资料库页而不是设置：向量化是**资料库自己的动作**——
- * 配置、索引状态、搜索都在同一个语境里，跳到设置再回来是两套心智。
- *
- * v0.0.119 起三项拆开各自可填（用户：「这个 url 和 key 都不让我填写」）：
- * 对话与嵌入常常不在同一家网关、甚至不同 Key，硬绑在一起只能来回改配置。
- * 地址与 Key 留空即回退到当前大模型配置，老用户不受影响。
- */
-/**
- * 索引状态五种归宿。
- *
- * 为什么单独抽出来：`chunks == 0` 有两种完全不同的处境——资料库真的一篇都没有，
- * 和「有资料但还没建索引」。v0.0.114 巡检发现两者挤在同一句「资料库为空」上，
- * 明明列表里有 `linear_algebra.md`，状态栏却告诉用户「资料库为空」。
- */
-internal enum class IndexStatusKind { RUNNING, FAILED, READY, MISSING, EMPTY }
-
-internal fun indexStatusKind(
-    progress: com.mistakebook.data.library.LibraryIndexer.Progress,
-    hasFiles: Boolean
-): IndexStatusKind = when {
-    progress.running -> IndexStatusKind.RUNNING
-    progress.lastError != null -> IndexStatusKind.FAILED
-    progress.chunks > 0 -> IndexStatusKind.READY
-    hasFiles -> IndexStatusKind.MISSING
-    else -> IndexStatusKind.EMPTY
-}
-
-@Composable
-private fun LibraryIndexCard(
-    config: EmbeddingConfig,
-    onConfigChange: (EmbeddingConfig) -> Unit,
-    progress: com.mistakebook.data.library.LibraryIndexer.Progress,
-    hasFiles: Boolean,
-    onSave: () -> Unit,
-    onIndex: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.library_index_title),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = config.model,
-            onValueChange = { onConfigChange(config.copy(model = it)) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.library_index_model_label)) },
-            supportingText = { Text(stringResource(R.string.library_index_model_hint)) },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodySmall
-        )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = config.baseUrl,
-            onValueChange = { onConfigChange(config.copy(baseUrl = it)) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.library_index_url_label)) },
-            supportingText = { Text(stringResource(R.string.library_index_url_hint)) },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodySmall
-        )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = config.apiKey,
-            onValueChange = { onConfigChange(config.copy(apiKey = it)) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.library_index_key_label)) },
-            supportingText = { Text(stringResource(R.string.library_index_key_hint)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            textStyle = MaterialTheme.typography.bodySmall
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val statusText = when (indexStatusKind(progress, hasFiles)) {
-                IndexStatusKind.RUNNING ->
-                    // OCR 兜底阶段（v0.0.131）没有「x / y」可报，只带阶段文案
-                    // （「正在识别 xxx 第 n / m 页…」）；此时优先展示它
-                    progress.stage?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.library_index_running, progress.done, progress.total)
-                IndexStatusKind.FAILED ->
-                    stringResource(R.string.library_index_failed, progress.lastError.orEmpty())
-                IndexStatusKind.READY ->
-                    stringResource(R.string.library_index_ready, progress.docs, progress.chunks)
-                IndexStatusKind.MISSING ->
-                    stringResource(R.string.library_index_missing)
-                IndexStatusKind.EMPTY ->
-                    stringResource(R.string.library_index_empty)
-            }
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (progress.lastError != null) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onSave) {
-                Text(stringResource(R.string.library_index_save))
-            }
-            TextButton(onClick = onIndex, enabled = !progress.running && config.model.isNotBlank()) {
-                Text(stringResource(R.string.library_index_action))
-            }
-        }
-    }
 }

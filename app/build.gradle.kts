@@ -140,7 +140,7 @@ android {
             buildConfigField(
                 "String",
                 "LLM_MODEL",
-                "\"${localProperty("LLM_MODEL", "deepseek-chat")}\""
+                "\"${localProperty("LLM_MODEL", "deepseek-flash")}\""
             )
         }
         release {
@@ -166,7 +166,7 @@ android {
             buildConfigField("String", "MINERU_API_KEY", "\"\"")
             buildConfigField("String", "LLM_API_KEY", "\"\"")
             buildConfigField("String", "LLM_BASE_URL", "\"https://api.deepseek.com\"")
-            buildConfigField("String", "LLM_MODEL", "\"deepseek-chat\"")
+            buildConfigField("String", "LLM_MODEL", "\"deepseek-flash\"")
 
             // **R8 暂时关闭（默认）**：混淆会剥掉 kotlinx.serialization / Retrofit
             // 依赖的反射信息，序列化在运行时会静默失败（编译期完全正常，

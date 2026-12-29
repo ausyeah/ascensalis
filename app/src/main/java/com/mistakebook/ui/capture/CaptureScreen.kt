@@ -202,7 +202,7 @@ fun CaptureScreen(
 
     suspend fun checkRecognitionKeys(): Boolean {
         val snapshot = runCatching { container.settingsStore.snapshotNow() }.getOrNull()
-        mineruMissing = snapshot?.mineruConfigured != true
+        mineruMissing = false
         llmMissing = snapshot?.llmConfigured != true
         if (mineruMissing || llmMissing) {
             showKeyGate = true

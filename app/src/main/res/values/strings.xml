@@ -6,6 +6,8 @@
     <string name="action_confirm">确认</string>
     <string name="action_cancel">取消</string>
     <string name="action_retry">重试</string>
+    <string name="action_clear">清空</string>
+    <string name="library_file_actions">文件操作</string>
     <string name="action_save">保存</string>
     <string name="action_delete">删除</string>
     <string name="swipe_delete_hint">删除</string>
@@ -81,26 +83,39 @@
     <string name="memory_edit">编辑记忆</string>
     <string name="memory_edit_hint">直接编辑记忆全文</string>
     <string name="memory_edit_save">保存</string>
-    <!-- 资料库向量检索（v0.0.113） -->
-    <string name="library_index_title">向量检索</string>
-    <string name="library_index_model_label">向量化模型</string>
-    <string name="library_index_model_hint">如 text-embedding-v3 / bge-m3</string>
-    <string name="library_index_url_label">接口地址</string>
-    <string name="library_index_url_hint">留空则使用当前大模型配置的地址</string>
-    <string name="library_index_key_label">API Key</string>
-    <string name="library_index_key_hint">留空则使用当前大模型配置的 Key</string>
-    <string name="library_index_save">保存</string>
-    <string name="library_index_action">建立索引</string>
-    <string name="library_index_running">正在索引 %1$d / %2$d…</string>
-    <string name="library_index_ready">已索引 %1$d 份资料 · %2$d 块</string>
-    <string name="library_index_done">索引完成：%1$d 份资料 · %2$d 块</string>
-    <string name="library_index_failed">索引失败：%1$s</string>
-    <string name="library_index_empty">资料库为空，导入资料后建立索引</string>
-    <string name="library_index_missing">尚未建立索引，点右侧「建立索引」</string>
+    <string name="setup_loading">正在读取配置…</string>
+    <string name="setup_title">欢迎使用错题本</string>
+    <string name="setup_intro">先配置多模态大模型，MinerU 为可选项。建议选择支持多模态和较长上下文的模型；默认上下文为 200k，防循环默认开启。密钥仅保存在本机加密存储中。</string>
+    <string name="setup_mineru_title">MinerU 题目识别（可选）</string>
+    <string name="setup_mineru_help">填写后优先用 MinerU 识别，失败时由大模型读取原图。留空也可直接使用大模型识别。</string>
+    <string name="setup_mineru_open">打开 MinerU API Key 页面</string>
+    <string name="setup_mineru_key">MinerU API Key</string>
+    <string name="setup_mineru_key_help">在 MinerU 官网创建 API Key，复制后粘贴到下方。</string>
+    <string name="setup_llm_title">DeepSeek 题目整理</string>
+    <string name="setup_llm_help">用于整理题目和对话。建议使用支持多模态、较长上下文的模型；默认上下文为 200k，防循环默认开启。</string>
+    <string name="setup_deepseek_open">打开 DeepSeek API Key 页面</string>
+    <string name="setup_deepseek_url">DeepSeek API 地址</string>
+    <string name="setup_deepseek_url_help">默认为 https://api.deepseek.com；使用兼容服务时可修改。</string>
+    <string name="setup_deepseek_key">DeepSeek API Key</string>
+    <string name="setup_deepseek_key_help">在 DeepSeek 开放平台创建 API Key；调用大模型识别时会默认携带原图。</string>
+    <string name="setup_deepseek_model">模型名称</string>
+    <string name="setup_deepseek_model_help">默认为 deepseek-flash；请填写服务支持的模型名称。</string>
+    <string name="setup_finish">保存并开始使用</string>
+    <string name="setup_saving">保存中…</string>
+    <string name="setup_config_saved">配置已保存，正在进入…</string>
+    <string name="setup_save_failed">保存失败，请检查配置后重试。</string>
+    <string name="setup_url_invalid">请输入以 http:// 或 https:// 开头的有效 API 地址。</string>
+    <string name="setup_open_link_failed">无法打开页面，请检查是否安装了浏览器。</string>
+    <string name="setup_key_show">显示密钥</string>
+    <string name="setup_key_hide">隐藏密钥</string>
+    <string name="action_show_key">显示密钥</string>
+    <string name="action_hide_key">隐藏密钥</string>
+    <string name="setup_key_required">请填写此服务的 API Key；MinerU 可留空。</string>
+    <string name="setup_model_required">请填写服务支持的模型名称。</string>
     <string name="library_search_hint">搜索资料内容…</string>
-    <string name="library_search_section">语义搜索结果</string>
+    <string name="library_search_label">搜索资料</string>
+    <string name="library_search_section">本地搜索结果</string>
     <string name="library_search_empty">没有匹配的内容</string>
-    <string name="library_search_need_model">填写向量化模型并建立索引后，可按含义搜索</string>
     <string name="chat_temporary_banner">临时对话：退出后内容会直接归档，可在「设置 → 已归档会话」找回</string>
     <!-- 前台服务通知（v0.0.98 收进资源）：标题与停止按钮 -->
     <string name="chat_service_generating">正在生成回复…</string>
@@ -288,8 +303,8 @@
     <string name="settings_title">设置</string>
     <string name="settings_collapse">收起</string>
     <string name="settings_expand">展开</string>
-    <string name="settings_mineru_key">OCR API Key</string>
-    <string name="settings_hint_mineru_key">请在 OCR 平台（如 MinerU 开放平台 mineru.net 等）申请 API Key 后填入。公开分发的安装包不预置任何密钥。</string>
+    <string name="settings_mineru_key">MinerU API Key</string>
+    <string name="settings_hint_mineru_key">在 MinerU 开放平台申请 API Key。未配置时，大模型会直接读取原图识别。</string>
     <string name="settings_hint_llm_key">请填入大模型的接口地址与 API Key，点「获取模型列表」可自动选择模型名。公开分发的安装包不预置任何密钥。</string>
 
     <string name="settings_llm_profiles">大模型接入配置</string>
@@ -331,20 +346,9 @@
     <string name="settings_search_tavily_key">Tavily API Key（tvly-…）</string>
     <string name="settings_search_tavily_hint">在 tavily.com 免费注册获取，每月 1000 次免费额度。选 DeepSeek 出口时无需填写。</string>
     <string name="settings_search_deepseek_hint">调用 DeepSeek 官方搜索服务（api.deepseek.com/v1/tools/search），与对话用哪个模型无关：用别家大模型对话时，填一把 DeepSeek Key 即可获得搜索能力。留空则自动复用已配置的 DeepSeek 模型 Key；两者都没有时自动改用 Tavily。</string>
-
-    <!-- 题目识别方式（v0.0.43） -->
-    <string name="settings_recognition_title">识别方式</string>
-    <string name="settings_recognition_desc">拍照整理错题时，题目从图片变成结构化数据的途径。OCR 是专业文档/公式解析服务；大模型直连由可识图的对话模型直接看原图输出，不依赖 OCR 服务。</string>
-    <string name="settings_recognition_mineru">仅 OCR</string>
-    <string name="settings_recognition_llm">当前模型</string>
-    <string name="settings_recognition_vision">识图模型</string>
-    <string name="settings_recognition_auto">自动</string>
-    <string name="settings_recognition_hint_mineru">只用 OCR 解析图片。没配 Key 或解析失败时按失败处理，不自动改走大模型。适合网络稳定、OCR 配额充足的场景。</string>
-    <string name="settings_recognition_hint_llm">跳过 OCR，由当前对话模型直接看原图输出结构化题目。需要当前模型支持识图，消耗的是对话模型的额度；识别质量与模型识图能力直接相关。</string>
-    <string name="settings_recognition_hint_vision">跳过 OCR 与对话模型，专用「识图模型」（设置 → 大模型 → 识图模型）直接看原图。主对话模型再普通也能拍照整理错题。</string>
-    <string name="settings_recognition_hint_auto">默认方式。先试 OCR（带超时，超时或失败即转大模型）；再用大模型识别一次——当前模型能识图就用当前模型，否则用配置好的识图模型，不会转给另一个大模型重试。只有全部途径都不可用才失败。</string>
-    <string name="settings_recognition_warn_vision">还没有配置可用的识图模型。请到设置 → 大模型 → 识图模型里填写地址、Key 与模型名，或把识别方式改成「自动」。</string>
-    <string name="settings_recognition_warn_llm">当前模型不支持识图（或尚未配置模型），大模型识别这条路走不通。请到下方切换到识图模型，或把识别方式改回「自动」/「仅 OCR」。</string>
+    <string name="settings_search_get_key">打开官方获取页面</string>
+    <string name="settings_search_deepseek_steps">申请步骤：打开 DeepSeek 开放平台，登录后进入 API Keys，创建密钥并复制；这里的 Key 仅用于官方搜索服务。</string>
+    <string name="settings_search_tavily_steps">申请步骤：打开 Tavily 官网，使用邮箱注册并验证，在首页控制台创建 API Key 并复制。</string>
 
     <!-- 生图渠道（v0.0.45） -->
     <string name="settings_image_profiles">生图设置</string>
@@ -356,14 +360,6 @@
     <string name="settings_image_profile_template_hint">占位符：{prompt} 提示词、{width} 宽、{height} 高。写在引号内，如 {"model":"xxx","prompt":"{prompt}","n":1,"size":"{width}x{height}"}。留空走内置默认格式。</string>
     <string name="settings_image_profile_delete">删除该渠道</string>
     <string name="settings_hint_image_key">尚未配置生图渠道。配好地址、Key 与模型名后，单词卡与详情页的图片功能即可使用。</string>
-    <string name="settings_vision_profile">识图模型</string>
-    <string name="settings_vision_profile_moved">识图模型改到下方「识图模型」分区单独配置：地址、Key、模型名全部自己填，不受对话配置限制。</string>
-    <string name="settings_vision_profiles">识图模型</string>
-    <string name="settings_vision_profiles_desc">专门用来看图的模型。配好后对话里会多出「看图」工具：主模型看不到图片时由它来读，也能回答「图里画了什么」。模型名按渠道文档填，例如 qwen-vl-max、gpt-4o、glm-4v。</string>
-    <string name="settings_add_vision_profile">新增识图模型</string>
-    <string name="settings_vision_profile_model">模型名（识图）</string>
-    <string name="settings_vision_profile_model_hint">填渠道提供的具体模型名，不是供应商名。例如 qwen-vl-max、gpt-4o-mini、glm-4v-flash。</string>
-    <string name="settings_hint_vision_key">尚未配置识图模型。配好后，不识图的主模型也能通过「看图」工具读取图片。</string>
     <string name="settings_save">保存</string>
 
     <string name="settings_active_profile">当前使用</string>
@@ -395,8 +391,6 @@
     <string name="settings_mineru_params">图片处理</string>
     <!-- settings_model_version / settings_ocr_language / settings_force_ocr 已删：
          三项固定为 vlm / ch / 开启，不再暴露给用户 -->
-
-    <string name="settings_attach_image">识别时附带原图给大模型</string>
 
     <!-- 外观与主题 -->
     <string name="settings_theme_title">外观与主题</string>
@@ -430,16 +424,6 @@
     <!-- 预览 glyph：卡片上那一笔字就是效果本身，仍按界面文案统一进 strings.xml -->
     <string name="settings_font_size_preview">A</string>
     <string name="settings_font_family_preview">永</string>
-
-    <!-- 网络代理：系统代理 / 直连 / 自动（MinerU 国内服务默认直连） -->
-    <string name="settings_network_title">网络代理</string>
-    <string name="settings_network_desc">选择 App 的网络请求怎么走。OCR 服务（如 MinerU 等）多为国内服务，走代理常常连不上。</string>
-    <string name="settings_network_system">系统代理</string>
-    <string name="settings_network_direct">直连</string>
-    <string name="settings_network_auto">自动</string>
-    <string name="settings_network_hint_system">所有请求都跟随系统代理（Wi-Fi 代理 / 系统 VPN 代填的代理）。</string>
-    <string name="settings_network_hint_direct">所有请求都直连，忽略系统代理。适合代理规则漏放行国内服务的场景。</string>
-    <string name="settings_network_hint_auto">OCR 等国内服务直连，大模型等其余请求跟随系统代理（推荐）。</string>
 
     <string name="settings_print_defaults">打印默认项</string>
     <string name="settings_review_reminder">每日复习提醒</string>
@@ -670,6 +654,24 @@
     <string name="plotter_gesture_hint">拖动平移 · 双指缩放 · 双击复位</string>
     <string name="plotter_save">存到对话</string>
     <string name="plotter_canvas_desc">函数图像画布</string>
+    <string name="plotter_supported_functions">支持多项式、分数、三角、指数、对数、绝对值与根式；例如 sin(x)、log(x, 2)、sqrt(x)。</string>
+    <string name="plotter_curve_color">曲线颜色标识</string>
+    <string name="plotter_remove_curve_named">删除表达式 %1$s</string>
+    <string name="plotter_error_too_long">表达式太长了，请精简后再试。</string>
+    <string name="plotter_error_control_character">含有不可见的控制字符，请重新输入。</string>
+    <string name="plotter_error_empty_rhs">等号右边还需要填写内容。</string>
+    <string name="plotter_error_empty_lhs">等号左边还需要填写内容。</string>
+    <string name="plotter_error_parentheses">括号没有配对，请检查左右括号和逗号。</string>
+    <string name="plotter_error_nesting">括号或函数嵌套太深了，请拆成几个简单表达式。</string>
+    <string name="plotter_error_unknown_name">有不认识的名称，请检查变量拼写；函数名后要加括号。</string>
+    <string name="plotter_error_unsupported_function">暂不支持这个函数，可以试试 sin、cos、tan、abs、sqrt、ln 或 log。</string>
+    <string name="plotter_error_two_arguments">这个函数需要两个参数，请用逗号分隔。</string>
+    <string name="plotter_error_one_argument">这个函数只接受一个参数。</string>
+    <string name="plotter_error_polar_variable">极坐标表达式里请使用 r 和 θ。</string>
+    <string name="plotter_error_incomplete">表达式还没有写完，请补充缺少的部分。</string>
+    <string name="plotter_error_number">这里的数字格式不正确，请检查小数点。</string>
+    <string name="plotter_error_symbol">有不认识的符号，请改用加减乘除、括号或常用函数。</string>
+    <string name="plotter_error_generic">这个式子暂时画不了，请简化或检查表达式。</string>
     <string name="home_snap_ask">拍题讲解</string>
     <string name="swipe_pin_action">置顶</string>
     <string name="swipe_unpin_action">取消置顶</string>
@@ -1001,33 +1003,26 @@
     <string name="wordbook_streak_reps">连对 %1$d/%2$d</string>
     <string name="action_create">创建</string>
     <string name="settings_group_ai">AI 与识别</string>
-    <string name="settings_group_recognition_mode">识别方式</string>
+    <string name="settings_ai_summary">题目识别、模型、生图与联网搜索</string>
     <string name="settings_group_ocr">OCR 配置</string>
     <string name="settings_group_llm">大模型配置</string>
-    <string name="settings_group_vision_model">识图模型</string>
     <string name="settings_group_image_gen">生图渠道</string>
     <string name="settings_group_websearch">联网搜索</string>
-    <string name="settings_group_context">上下文与防循环</string>
-    <string name="settings_context_title">上下文自动压缩</string>
-    <string name="settings_context_desc">长对话把旧轮次滚成摘要再发给模型。上次请求的输入 token 数到线，下一轮自动压缩（也可在对话页手动点「压缩」）。阈值越小越省 token，摘要越频繁；越大保留原文越多，请求越贵。</string>
-    <string name="settings_context_threshold">自动压缩阈值（输入 token）</string>
-    <string name="settings_context_unit">万</string>
-    <string name="settings_loop_title">循环输出保护</string>
-    <string name="settings_loop_desc">模型卡在重复片段上打转时（同一句话反复输出），自动中断本轮生成，不再白白烧 token。检测只看尾部连续四轮等长重复，正常回答不会误伤。</string>
-    <string name="settings_loop_enabled">检测到循环时自动中断</string>
     <string name="chat_loop_stopped">检测到重复输出，已自动中断本轮生成</string>
     <string name="chat_loop_stopped_suffix">（检测到重复输出，已自动中断）</string>
     <string name="settings_group_learning">学习</string>
+    <string name="settings_learning_summary">学习工具、单词、专注与复习</string>
     <string name="settings_group_learning_tools">学习工具</string>
     <string name="settings_group_review_reminder">复习提醒</string>
     <string name="settings_group_print_defaults">打印默认</string>
     <string name="settings_group_general">通用</string>
+    <string name="settings_general_summary">外观、用量与版本更新</string>
     <string name="settings_group_appearance">主题外观</string>
     <string name="settings_group_usage">用量统计</string>
-    <string name="settings_group_network">网络与代理（高级）</string>
     <string name="settings_group_data_backup">数据与备份</string>
     <string name="settings_group_wordbook_data">单词书数据</string>
     <string name="settings_group_data">数据</string>
+    <string name="settings_data_summary">记忆、备份、归档与数据重置</string>
     <string name="settings_group_wordbook">背单词</string>
     <string name="settings_group_pomodoro">番茄钟</string>
     <string name="settings_group_pomodoro_data">番茄钟数据</string>
@@ -1050,7 +1045,7 @@
     <string name="settings_ocr_name_hint">例如：讯飞星辰 DeepSeek OCR</string>
     <string name="settings_ocr_url_support">默认标准 /v1，支持填写端点如 /v2/chat/completions 或 /v1/responses</string>
     <string name="settings_ocr_model_label">模型名称</string>
-    <string name="settings_ocr_model_hint">例如：xopdeepseekocr 或 deepseek-chat</string>
+    <string name="settings_ocr_model_hint">MinerU 文档解析默认使用官方视觉模型，无需手动填写</string>
     <string name="settings_theme_color">主题色</string>
     <string name="settings_usage_querying">查询中</string>
     <string name="settings_usage_query">查询额度</string>

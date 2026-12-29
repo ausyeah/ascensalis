@@ -1,6 +1,5 @@
 package com.mistakebook.pipeline
 
-import com.mistakebook.data.prefs.RecognitionMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -8,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 识别路线决策纯函数单测（v0.0.49：四选项 + 自动回落链）。
+ * 自动识别路线决策纯函数单测。
  *
  * 覆盖 [RecognitionPlan.decide] 全部分支矩阵，以及
  * [PromptTemplates.VISION_SYSTEM_PROMPT] 的替换正确性——
@@ -18,104 +17,11 @@ import org.junit.Test
  */
 class RecognitionPlanTest {
 
-    // ---- decide：MINERU 模式 ----
-
     @Test
-    fun `MINERU 模式永远走 Mineru 不看其它条件`() {
-        // 没配 MinerU 也走 Mineru：执行层按老行为报 NO_KEY，不自动改道。
-        assertEquals(
-            RecognitionPlan.Mineru,
-            RecognitionPlan.decide(RecognitionMode.MINERU, mineruConfigured = false, supportsVision = true)
-        )
-        assertEquals(
-            RecognitionPlan.Mineru,
-            RecognitionPlan.decide(RecognitionMode.MINERU, mineruConfigured = true, supportsVision = true)
-        )
-        assertEquals(
-            RecognitionPlan.Mineru,
-            RecognitionPlan.decide(RecognitionMode.MINERU, mineruConfigured = false, supportsVision = false)
-        )
-    }
-
-    // ---- decide：当前模型（CURRENT）模式 ----
-
-    @Test
-    fun `CURRENT 模式当前模型识图时直连`() {
-        assertEquals(
-            RecognitionPlan.LlmDirect,
-            RecognitionPlan.decide(RecognitionMode.CURRENT, mineruConfigured = false, supportsVision = true)
-        )
-        // 配了 MinerU 也不走：用户明确要求跳过。
-        assertEquals(
-            RecognitionPlan.LlmDirect,
-            RecognitionPlan.decide(RecognitionMode.CURRENT, mineruConfigured = true, supportsVision = true)
-        )
-    }
-
-    @Test
-    fun `CURRENT 模式当前模型不识图时报不可用且原因带模型名`() {
+    fun `MinerU 与大模型都配置时先 MinerU 再整理原图`() {
         val plan = RecognitionPlan.decide(
-            RecognitionMode.CURRENT,
             mineruConfigured = true,
-            supportsVision = false,
-            modelName = "gpt-4o-mini"
-        )
-        assertTrue(plan is RecognitionPlan.Unavailable)
-        val reason = (plan as RecognitionPlan.Unavailable).reason
-        assertTrue(reason.contains("识图"))
-        assertTrue(reason.contains("gpt-4o-mini"))
-    }
-
-    @Test
-    fun `CURRENT 模式模型名为空时原因不出现空括号`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.CURRENT,
-            mineruConfigured = false,
-            supportsVision = false,
-            modelName = ""
-        )
-        val reason = (plan as RecognitionPlan.Unavailable).reason
-        assertFalse(reason.contains("（）"))
-        assertFalse(reason.contains("()"))
-    }
-
-    // ---- decide：识图模型（VISION）模式 ----
-
-    @Test
-    fun `VISION 模式配了识图模型时走识图模型直连`() {
-        assertEquals(
-            RecognitionPlan.VisionDirect,
-            RecognitionPlan.decide(
-                RecognitionMode.VISION,
-                mineruConfigured = false,
-                supportsVision = false,
-                visionConfigured = true
-            )
-        )
-    }
-
-    @Test
-    fun `VISION 模式没配识图模型时报不可用且提到识图模型`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.VISION,
-            mineruConfigured = true,
-            supportsVision = true,
-            visionConfigured = false
-        )
-        assertTrue(plan is RecognitionPlan.Unavailable)
-        val reason = (plan as RecognitionPlan.Unavailable).reason
-        assertTrue(reason.contains("识图模型"))
-    }
-
-    // ---- decide：AUTO 模式（自动回落链） ----
-
-    @Test
-    fun `AUTO 模式大模型只出一条_当前能识图时用当前、不串识图模型`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.AUTO,
-            mineruConfigured = true,
-            supportsVision = true,
-            visionConfigured = true
+            llmConfigured = true
         )
         assertTrue(plan is RecognitionPlan.Chain)
         assertEquals(
@@ -128,88 +34,26 @@ class RecognitionPlanTest {
     }
 
     @Test
-    fun `AUTO 模式没配 MinerU 时大模型只出一条`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.AUTO,
-            mineruConfigured = false,
-            supportsVision = true,
-            visionConfigured = true
-        )
+    fun `未配置 MinerU 时原图直送当前大模型`() {
         assertEquals(
-            listOf(RecognitionPlan.Route.CURRENT_LLM),
-            (plan as RecognitionPlan.Chain).routes
+            RecognitionPlan.LlmDirect,
+            RecognitionPlan.decide(mineruConfigured = false, llmConfigured = true)
         )
     }
 
     @Test
-    fun `AUTO 模式当前模型不识图时链条里没有当前模型`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.AUTO,
-            mineruConfigured = true,
-            supportsVision = false,
-            visionConfigured = true
-        )
-        assertEquals(
-            listOf(RecognitionPlan.Route.MINERU, RecognitionPlan.Route.VISION_LLM),
-            (plan as RecognitionPlan.Chain).routes
-        )
-    }
-
-    @Test
-    fun `AUTO 模式只有 MinerU 可用时链条只有 MinerU`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.AUTO,
-            mineruConfigured = true,
-            supportsVision = false,
-            visionConfigured = false
-        )
-        assertEquals(
-            listOf(RecognitionPlan.Route.MINERU),
-            (plan as RecognitionPlan.Chain).routes
-        )
-    }
-
-    @Test
-    fun `AUTO 模式当前模型不识图也没配 MinerU 时只用识图模型`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.AUTO,
-            mineruConfigured = false,
-            supportsVision = false,
-            visionConfigured = true
-        )
-        assertEquals(
-            listOf(RecognitionPlan.Route.VISION_LLM),
-            (plan as RecognitionPlan.Chain).routes
-        )
-    }
-
-    @Test
-    fun `AUTO 模式三条路都不可用时原因都说清楚`() {
-        val plan = RecognitionPlan.decide(
-            RecognitionMode.AUTO,
-            mineruConfigured = false,
-            supportsVision = false,
-            visionConfigured = false,
-            modelName = "text-only-model"
-        )
+    fun `只有 MinerU 时提示还需要大模型`() {
+        val plan = RecognitionPlan.decide(mineruConfigured = true, llmConfigured = false)
         assertTrue(plan is RecognitionPlan.Unavailable)
-        val reason = (plan as RecognitionPlan.Unavailable).reason
-        // 三条路都要点到：MinerU 没配 Key + 模型不识图 + 没配识图模型。
-        assertTrue(reason.contains("MinerU"))
-        assertTrue(reason.contains("识图"))
-        assertTrue(reason.contains("text-only-model"))
+        assertTrue((plan as RecognitionPlan.Unavailable).reason.contains("大模型"))
     }
 
-    // ---- RecognitionMode 键名兼容 ----
-
     @Test
-    fun `旧键名 llm 映射到 CURRENT 且未知键名回落到 AUTO`() {
-        assertEquals(RecognitionMode.CURRENT, RecognitionMode.fromKey("llm"))
-        assertEquals(RecognitionMode.CURRENT, RecognitionMode.fromKey("current"))
-        assertEquals(RecognitionMode.VISION, RecognitionMode.fromKey("vision"))
-        assertEquals(RecognitionMode.AUTO, RecognitionMode.fromKey("auto"))
-        assertEquals(RecognitionMode.AUTO, RecognitionMode.fromKey("something-new"))
-        assertEquals(RecognitionMode.AUTO, RecognitionMode.fromKey(null))
+    fun `两项都未配置时给出明确提示`() {
+        val plan = RecognitionPlan.decide(mineruConfigured = false, llmConfigured = false)
+        assertTrue(plan is RecognitionPlan.Unavailable)
+        assertTrue((plan as RecognitionPlan.Unavailable).reason.contains("MinerU"))
+        assertTrue(plan.reason.contains("多模态大模型"))
     }
 
     // ---- PromptTemplates：看图系统提示词 ----

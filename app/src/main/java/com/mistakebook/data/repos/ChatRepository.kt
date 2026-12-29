@@ -634,7 +634,7 @@ class ChatRepository(
          */
         supportsVision: Boolean = true,
         /**
-         * 是否已经配了专门的**识图模型**（对话里会有 describe_image 工具）。
+         * 当前大模型是否可读图（对话里会有 describe_image 工具）。
          *
          * 为真时不再把 MinerU 的识别原文预塞进上下文——图由模型按需调
          * 识图工具去看。预塞的问题：不管这张图看不看都烧一次识别，
@@ -644,8 +644,8 @@ class ChatRepository(
         /**
          * 是否已经配了 **MinerU**（对话里会有 ocr_image 工具）。
          *
-         * 与 [visionToolAvailable] 分开是因为两条路读出来的东西不一样：
-         * MinerU 给的是**逐字文字**（题目、公式），识图模型给的是**理解**。
+         * 与 [visionToolAvailable] 分开是因为 MinerU 提供逐字文字，
+         * 多模态大模型则提供画面理解。
          * 附件清单要据此告诉模型该调哪个工具。
          */
         ocrToolAvailable: Boolean = false,

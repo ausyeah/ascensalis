@@ -17,8 +17,7 @@ import com.mistakebook.R
 /**
  * 未配置 Key 时的统一引导（验收 3：不发起请求、不 crash，只引导去设置）。
  *
- * 必须如实区分缺的是 MinerU 还是大模型接入配置——之前这里写死显示「MinerU API Key」，
- * 结果实际缺的是大模型配置时，用户反复去检查一个已经填好的 Key。
+ * 自动识别以可用的大模型为必要条件；MinerU Key 为可选增强。
  *
  * @param onManualEntry 「直接手动录入」出口。没有它的话，一个没配 Key 的人
  *   点「拍错题」只会反复撞上这个对话框，除了去设置没有第二条路——
@@ -26,7 +25,7 @@ import com.mistakebook.R
  */
 @Composable
 fun ApiKeyRequiredDialog(
-    mineruMissing: Boolean,
+    mineruMissing: Boolean = false,
     llmMissing: Boolean,
     onOpenSettings: () -> Unit,
     onManualEntry: () -> Unit = {},

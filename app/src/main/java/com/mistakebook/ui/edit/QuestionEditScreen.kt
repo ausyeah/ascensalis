@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -65,6 +66,8 @@ import com.mistakebook.ui.common.QuestionThumb
 import com.mistakebook.ui.common.RichText
 import com.mistakebook.ui.common.SectionLabel
 import com.mistakebook.ui.common.containerViewModel
+import com.mistakebook.ui.theme.LocalAppSpacing
+import com.mistakebook.ui.theme.appColors
 
 // 编辑已入库的题目（详情页入口）。
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +78,7 @@ fun QuestionEditScreen(
     onRecrop: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
     val viewModel: QuestionEditViewModel =
         containerViewModel(container) { QuestionEditViewModel(it, questionId) }
     val state by viewModel.uiState.collectAsState()
@@ -103,15 +107,18 @@ fun QuestionEditScreen(
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                Button(
-                    onClick = { viewModel.save(onBack) },
-                    enabled = state.canSave,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(16.dp)
-                ) {
-                    Text(stringResource(R.string.action_save))
+                Box(contentAlignment = Alignment.Center) {
+                    Button(
+                        onClick = { viewModel.save(onBack) },
+                        enabled = state.canSave,
+                        modifier = Modifier
+                            .widthIn(max = spacing.contentMaxWidth)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = spacing.screen, vertical = spacing.lg)
+                    ) {
+                        Text(stringResource(R.string.action_save))
+                    }
                 }
             }
         }
@@ -134,8 +141,15 @@ fun QuestionEditScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp)
+                        .background(appColors().surfaceLow)
+                        .padding(horizontal = spacing.screen, vertical = spacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = spacing.contentMaxWidth)
+                    ) {
                     // 渲染预览：下面全是 LaTeX 源码输入框，没有预览用户根本看不出
                     // 公式写对没有、排出来是什么样。这块之前只有首次识别页有。
                     val preview = remember(draft) {
@@ -155,9 +169,9 @@ fun QuestionEditScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.extraSmall)
+                                .clip(MaterialTheme.shapes.medium)
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                .padding(12.dp)
+                                .padding(spacing.md)
                         ) {
                             RichText(
                                 text = preview,
@@ -165,21 +179,21 @@ fun QuestionEditScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(spacing.md))
                     }
 
                     // 原图：可预览、可重新裁剪/旋转（复用裁剪页，不重新识别）
                     Card(
                         onClick = { onRecrop(draft.imagePath) },
-                        shape = MaterialTheme.shapes.extraSmall,
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = appColors().surface
                         )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(spacing.md),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             QuestionThumb(
@@ -187,7 +201,7 @@ fun QuestionEditScreen(
                                 contentDescription = stringResource(R.string.edit_original_image),
                                 modifier = Modifier.height(56.dp)
                             )
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(spacing.md))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.edit_original_image),
@@ -201,7 +215,7 @@ fun QuestionEditScreen(
                             }
                             OutlinedButton(
                                 onClick = { onRecrop(draft.imagePath) },
-                                modifier = Modifier.height(36.dp)
+                                modifier = Modifier.heightIn(min = spacing.control)
                             ) {
                                 Text(
                                     text = stringResource(R.string.edit_recrop),
@@ -218,7 +232,7 @@ fun QuestionEditScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                             items(draft.figurePaths) { ref ->
                                 Box {
                                     QuestionThumb(
@@ -226,13 +240,13 @@ fun QuestionEditScreen(
                                         contentDescription = stringResource(R.string.edit_figures),
                                         modifier = Modifier
                                             .height(96.dp)
-                                            .clip(MaterialTheme.shapes.extraSmall)
+                                            .clip(MaterialTheme.shapes.medium)
                                     )
                                     IconButton(
                                         onClick = { viewModel.removeFigure(ref) },
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .size(28.dp)
+                                            .size(spacing.control)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
@@ -245,7 +259,7 @@ fun QuestionEditScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     SectionLabel(stringResource(R.string.edit_subject))
                     SubjectDropdown(
                         subjects = state.subjects,
@@ -264,11 +278,11 @@ fun QuestionEditScreen(
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp)
+                                .padding(top = spacing.sm)
                         )
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_question_title))
                     OutlinedTextField(
                         value = draft.title,
@@ -278,14 +292,14 @@ fun QuestionEditScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     com.mistakebook.ui.common.NotebookPicker(
                         notebooks = state.notebooks,
                         selectedId = draft.notebookId,
                         onSelect = viewModel::setNotebook
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_stem))
                     OutlinedTextField(
                         value = draft.stem,
@@ -296,10 +310,10 @@ fun QuestionEditScreen(
                         isError = draft.stem.isBlank()
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SectionLabel(stringResource(R.string.edit_options))
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(spacing.sm))
                         TextButton(onClick = viewModel::addOption) {
                             Icon(Icons.Default.Add, contentDescription = null)
                             Text(stringResource(R.string.edit_add_option))
@@ -327,7 +341,7 @@ fun QuestionEditScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_answer))
                     OutlinedTextField(
                         value = draft.answer,
@@ -337,7 +351,7 @@ fun QuestionEditScreen(
                             .heightIn(min = 72.dp)
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_analysis))
                     OutlinedTextField(
                         value = draft.analysis,
@@ -347,9 +361,9 @@ fun QuestionEditScreen(
                             .heightIn(min = 96.dp)
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_error_reason))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                         items(ErrorReason.entries.toList()) { reason ->
                             FilterChip(
                                 selected = draft.errorReason == reason,
@@ -359,11 +373,11 @@ fun QuestionEditScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_difficulty))
                     DifficultyPicker(difficulty = draft.difficulty, onChange = viewModel::setDifficulty)
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_knowledge_points))
                     KnowledgePointEditor(
                         points = draft.knowledgePoints,
@@ -371,7 +385,7 @@ fun QuestionEditScreen(
                         onRemove = viewModel::removeKnowledgePoint
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SectionLabel(stringResource(R.string.edit_note))
                     OutlinedTextField(
                         value = draft.note,
@@ -381,7 +395,8 @@ fun QuestionEditScreen(
                         minLines = 3,
                         maxLines = 8
                     )
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(spacing.xl))
+                    }
                 }
             }
         }

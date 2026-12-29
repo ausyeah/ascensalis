@@ -712,8 +712,8 @@ fun CropScreen(
                         val replacesQuestionId = reRecognizeQuestionId
                         if (replacesQuestionId != null) {
                             val snapshot = container.settingsStore.snapshotNow()
-                            if (!snapshot.mineruConfigured || !snapshot.llmConfigured) {
-                                mineruMissing = !snapshot.mineruConfigured
+                            if (!snapshot.llmConfigured) {
+                                mineruMissing = false
                                 llmMissing = !snapshot.llmConfigured
                                 showKeyGate = true
                                 return@launch
@@ -748,8 +748,8 @@ fun CropScreen(
                             return@launch
                         }
                         val snapshot = container.settingsStore.snapshotNow()
-                        if (!snapshot.mineruConfigured || !snapshot.llmConfigured) {
-                            mineruMissing = !snapshot.mineruConfigured
+                        if (!snapshot.llmConfigured) {
+                            mineruMissing = false
                             llmMissing = !snapshot.llmConfigured
                             showKeyGate = true
                             return@launch

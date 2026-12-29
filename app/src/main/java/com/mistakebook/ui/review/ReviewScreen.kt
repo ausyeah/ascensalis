@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -45,6 +47,8 @@ import com.mistakebook.domain.ReviewResult
 import com.mistakebook.ui.common.QuestionThumb
 import com.mistakebook.ui.common.RichText
 import com.mistakebook.ui.common.containerViewModel
+import com.mistakebook.ui.theme.LocalAppSpacing
+import com.mistakebook.ui.theme.appColors
 import com.mistakebook.ui.theme.Danger
 import com.mistakebook.ui.theme.PaperLv1
 import com.mistakebook.ui.theme.SuccessGreen
@@ -65,6 +69,7 @@ fun ReviewScreen(
 ) {
     val viewModel: ReviewViewModel = containerViewModel(container) { ReviewViewModel(it) }
     val state by viewModel.uiState.collectAsState()
+    val spacing = LocalAppSpacing.current
 
     Scaffold(
         topBar = {
@@ -100,6 +105,7 @@ fun ReviewScreen(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .background(appColors().surfaceLow)
         ) {
             when {
                 // 空队列：今天没有到期题
@@ -135,19 +141,21 @@ private fun ReviewQuestionBody(
 ) {
     val question = state.queue[state.index]
     val options = remember(question.id) { question.options }
+    val spacing = LocalAppSpacing.current
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    Box(contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = spacing.contentMaxWidth).fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(spacing.screen),
+            verticalArrangement = Arrangement.spacedBy(spacing.md)
+        ) {
         item {
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(spacing.lg)) {
                     RichText(
                         text = question.stem,
                         mathRenderer = mathRenderer,
@@ -156,8 +164,8 @@ private fun ReviewQuestionBody(
                     // 附图：与详情页一致，横向缩略图可点开看大图
                     val figures = remember(question.id) { question.figurePaths }
                     if (figures.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.height(spacing.md))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                             items(figures) { ref ->
                                 QuestionThumb(
                                     imagePath = ref,
@@ -171,13 +179,13 @@ private fun ReviewQuestionBody(
                     }
                     // 选项只展示不可点：本页是回忆自测，不是做题判分
                     if (options.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(spacing.md))
                         options.forEach { option ->
                             RichText(
                                 text = "${option.label}. ${option.text}",
                                 mathRenderer = mathRenderer,
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(vertical = 2.dp)
+                                modifier = Modifier.padding(vertical = spacing.xs)
                             )
                         }
                     }
@@ -193,14 +201,14 @@ private fun ReviewQuestionBody(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(spacing.lg)) {
                         if (question.answer.isNotBlank()) {
                             Text(
                                 text = stringResource(R.string.review_answer_label),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(spacing.xs))
                             RichText(
                                 text = question.answer,
                                 mathRenderer = mathRenderer,
@@ -208,13 +216,13 @@ private fun ReviewQuestionBody(
                             )
                         }
                         if (question.analysis.isNotBlank()) {
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(spacing.md))
                             Text(
                                 text = stringResource(R.string.review_analysis_label),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(spacing.xs))
                             RichText(
                                 text = question.analysis,
                                 mathRenderer = mathRenderer,
@@ -259,7 +267,7 @@ private fun ReviewQuestionBody(
                 onRate = onRate
             )
             if (!state.revealed) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(spacing.xs))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(R.string.review_rate_locked_hint),
@@ -269,15 +277,17 @@ private fun ReviewQuestionBody(
                 }
             }
         }
+        }
     }
 }
 
 /** 三键自评：会（绿）/ 模糊（橙）/ 不会（红），观感对齐背单词页 RateButton。 */
 @Composable
 private fun RateBar(enabled: Boolean, onRate: (ReviewResult) -> Unit) {
+    val spacing = LocalAppSpacing.current
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
     ) {
         ReviewRateButton(
             title = stringResource(R.string.review_rate_correct),
@@ -311,10 +321,11 @@ private fun ReviewRateButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(46.dp),
+        modifier = modifier.heightIn(min = spacing.control),
         shape = MaterialTheme.shapes.small,
         colors = ButtonDefaults.buttonColors(
             containerColor = color,
@@ -328,10 +339,12 @@ private fun ReviewRateButton(
 /** 空状态：今天没有到期题。 */
 @Composable
 private fun EmptyReviewState(onGoNotebook: () -> Unit) {
+    val spacing = LocalAppSpacing.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .widthIn(max = spacing.contentMaxWidth)
+            .padding(spacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -339,7 +352,7 @@ private fun EmptyReviewState(onGoNotebook: () -> Unit) {
             text = stringResource(R.string.review_empty_title),
             style = MaterialTheme.typography.titleMedium
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(spacing.lg))
         OutlinedButton(onClick = onGoNotebook) {
             Text(stringResource(R.string.review_go_notebook))
         }
@@ -359,10 +372,12 @@ private fun ReviewFinishState(
     onRetry: () -> Unit,
     onContinue: () -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .widthIn(max = spacing.contentMaxWidth)
+            .padding(spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -372,7 +387,7 @@ private fun ReviewFinishState(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(spacing.xl),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -385,7 +400,7 @@ private fun ReviewFinishState(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(spacing.sm))
                 Text(
                     text = stringResource(R.string.review_finish_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -393,7 +408,7 @@ private fun ReviewFinishState(
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(spacing.xl))
         // 队列上限（200）没轮完时：主按钮变成「继续复习」
         val moreDue = state.remainingDueCount > 0
         Button(
@@ -409,7 +424,7 @@ private fun ReviewFinishState(
             )
         }
         if (state.retryIds.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(spacing.sm))
             OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.review_finish_retry))
             }

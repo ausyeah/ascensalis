@@ -1,6 +1,7 @@
 package com.mistakebook.ui.detail
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,7 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -71,13 +73,15 @@ import com.mistakebook.ui.common.FullScreenImageDialog
 import com.mistakebook.ui.common.InfoRow
 import com.mistakebook.ui.common.NotebookPicker
 import com.mistakebook.ui.common.QuestionThumb
- import com.mistakebook.ui.common.NoteEditor
+import com.mistakebook.ui.common.NoteEditor
 import com.mistakebook.ui.common.RichText
- import com.mistakebook.ui.common.SectionLabel
+import com.mistakebook.ui.common.SectionLabel
 import com.mistakebook.ui.common.SubjectDot
 import com.mistakebook.ui.common.containerViewModel
 import com.mistakebook.ui.theme.Danger
 import com.mistakebook.ui.theme.SuccessGreen
+import com.mistakebook.ui.theme.LocalAppSpacing
+import com.mistakebook.ui.theme.appColors
 
 /**
  * 详情页（PRD 7.6）：展示、编辑、删除、标记已掌握、复习打卡与历史时间线。
@@ -96,6 +100,7 @@ fun DetailScreen(
     /** 变式题存为错题后带新题 id 回调（跳新题详情）。 */
     onVariantSaved: (Long) -> Unit = {}
 ) {
+    val spacing = LocalAppSpacing.current
     val viewModel: DetailViewModel =
         containerViewModel(container) { DetailViewModel(it, questionId) }
     val state by viewModel.uiState.collectAsState()
@@ -132,7 +137,7 @@ fun DetailScreen(
                         // 一眼认出「这是去聊天的」，魔法星星只表示「AI」这一个侧面。
                         IconButton(onClick = { onOpenChat(question.id) }) {
                             Icon(
-                                Icons.Default.Chat,
+                                Icons.AutoMirrored.Filled.Chat,
                                 contentDescription = stringResource(R.string.chat_title_question)
                             )
                         }
@@ -180,8 +185,15 @@ fun DetailScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp)
+                        .background(appColors().surfaceLow)
+                        .padding(horizontal = spacing.screen, vertical = spacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = spacing.contentMaxWidth)
+                    ) {
                     if (hasImage) {
                         QuestionThumb(
                             imagePath = question.imagePath,
@@ -193,12 +205,12 @@ fun DetailScreen(
                                 .heightIn(min = 120.dp),
                             onClick = { showFullImage = true; fullImagePath = null }
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(spacing.md))
                     }
                     // 题目附图：MinerU 从原图切出的图形部分。与上面的整张原图明显区分，
                     // 打印时用的也是这一张。
                     if (question.figurePaths.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                             items(question.figurePaths) { ref ->
                                 QuestionThumb(
                                     imagePath = ref,
@@ -210,19 +222,19 @@ fun DetailScreen(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(spacing.md))
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         SubjectDot(subjectName = state.subjectName)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(spacing.sm))
                         Text(
                             text = state.subjectName ?: stringResource(R.string.print_unclassified),
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(spacing.sm))
                         ErrorReasonChip(reason = question.errorReason)
                         Spacer(Modifier.weight(1f))
                         // 难度直接点星改。大模型给的只是初值，用户有最终判断权。
@@ -233,7 +245,7 @@ fun DetailScreen(
                     }
 
                     // 错题本：详情页直接改归属，不用跳去编辑页
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(spacing.md))
                     NotebookPicker(
                         notebooks = state.notebooks,
                         selectedId = question.notebookId,
@@ -241,7 +253,7 @@ fun DetailScreen(
                         label = stringResource(R.string.detail_notebook)
                     )
                     if (state.dueToday) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(spacing.sm))
                         Text(
                             text = stringResource(R.string.home_due_badge),
                             style = MaterialTheme.typography.labelSmall,
@@ -249,14 +261,14 @@ fun DetailScreen(
                         )
                     }
                     if (question.status == com.mistakebook.domain.MasteryStatus.MASTERED) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(spacing.sm))
                         Text(
                             text = stringResource(R.string.detail_mastered_hint),
                             style = MaterialTheme.typography.titleMedium,
                             color = SuccessGreen
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     RichText(
                         text = question.stem,
                         mathRenderer = container.mathRenderer,
@@ -264,20 +276,20 @@ fun DetailScreen(
                     )
 
                     if (state.options.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(spacing.md))
                         state.options.forEach { option ->
                             // 选项也要走 RichText：里面常含 $...$，用裸 Text 会直接显示 LaTeX 源码
                             RichText(
                                 text = "${option.label}. ${option.text}",
                                 mathRenderer = container.mathRenderer,
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(vertical = 2.dp)
+                                modifier = Modifier.padding(vertical = spacing.xs)
                             )
                         }
                     }
 
                     if (question.answer.isNotBlank()) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(spacing.md))
                         SectionLabel(stringResource(R.string.edit_answer))
                         RichText(
                             text = question.answer,
@@ -286,7 +298,7 @@ fun DetailScreen(
                         )
                     }
                     if (question.analysis.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(spacing.sm))
                         SectionLabel(stringResource(R.string.edit_analysis))
                         RichText(
                             text = question.analysis,
@@ -295,7 +307,7 @@ fun DetailScreen(
                         )
                     }
                     if (state.knowledgePoints.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(spacing.md))
                         InfoRow(
                             label = stringResource(R.string.detail_knowledge_points),
                             value = state.knowledgePoints.joinToString("、")
@@ -305,7 +317,7 @@ fun DetailScreen(
                     // 精确几何走 SVG（模型会在解析里直接输出），
                     // 这里留给「实物/场景类」示意——细胞结构、实验装置这类。
                     // （question 已在上面 loading/空态提前返回后智能转为非空）
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     SectionLabel(stringResource(R.string.detail_aux_image))
                     AuxImageBlock(
                         auxState = auxImageState,
@@ -314,7 +326,7 @@ fun DetailScreen(
                         onDelete = viewModel::deleteAuxImage
                     )
                     // 备注：看题时就能直接改，不用进编辑页
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     SectionLabel(stringResource(R.string.detail_note))
                     NoteEditor(
                         note = viewModel.currentNote(),
@@ -323,15 +335,16 @@ fun DetailScreen(
                         onCommit = viewModel::saveNote
                     )
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(spacing.xl))
                     MasteredSection(
                         mastered = state.isMastered,
                         onChange = viewModel::setMastered
                     )
 
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(spacing.xl))
                     OutlinedButton(onClick = { onEdit(question.id) }, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.action_edit))
+                    }
                     }
                 }
             }
@@ -526,15 +539,16 @@ private fun MasteredSection(
     mastered: Boolean,
     onChange: (Boolean) -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, appColors().outline)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = spacing.lg, vertical = spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -570,19 +584,20 @@ private fun AuxImageBlock(
     onDismiss: () -> Unit,
     onDelete: () -> Unit = {}
 ) {
+    val spacing = LocalAppSpacing.current
     when {
         auxState.generating -> {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(spacing.md))
                 Text(
                     text = stringResource(R.string.detail_aux_generating),
                     style = MaterialTheme.typography.bodyMedium,
@@ -600,14 +615,14 @@ private fun AuxImageBlock(
                         .clip(MaterialTheme.shapes.small)
                 )
                 if (!auxState.prompt.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     Text(
                         text = auxState.prompt,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(spacing.xs))
                 // 两步确认的删除：第一次点变红显示「确认删除」，再点才真删
                 com.mistakebook.ui.common.TwoStepConfirmButton(
                     text = stringResource(R.string.detail_aux_delete),
@@ -646,7 +661,7 @@ private fun AuxImageBlock(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(spacing.sm))
                 Text(stringResource(R.string.detail_aux_generate))
             }
         }

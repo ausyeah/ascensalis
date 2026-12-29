@@ -13,7 +13,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.mistakebook.net.llm.EmbeddingConfig
 import com.mistakebook.BuildConfig
 import com.mistakebook.data.chat.ChatSearchProvider
 import kotlinx.coroutines.flow.first
@@ -87,34 +86,27 @@ class SettingsStore(context: Context) {
 
     private fun snapshot(prefs: Preferences): SettingsSnapshot {
         val profiles = loadProfiles()
-        val activeId = prefs[KEY_ACTIVE_PROFILE] ?: profiles.firstOrNull()?.id
-        // 生图渠道：与对话配置同构——JSON 密文存 key，激活 id 走 DataStore。
+        val activeId = prefs[KEY_ACTIVE_PROFILE]
+            ?.takeIf { storedId -> profiles.any { it.id == storedId } }
+            ?: profiles.firstOrNull()?.id
         val imageProfiles = loadImageProfiles()
         val activeImageId = prefs[KEY_ACTIVE_IMAGE_PROFILE] ?: imageProfiles.firstOrNull()?.id
-        val visionProfiles = loadVisionProfiles()
-        val activeVisionId = prefs[KEY_ACTIVE_VISION_PROFILE] ?: visionProfiles.firstOrNull()?.id
-        val ocrProfiles = loadOcrProfiles()
-        val activeOcrId = prefs[KEY_ACTIVE_OCR_PROFILE] ?: ocrProfiles.firstOrNull()?.id
+        val legacyMineruKey = readSecure(SECURE_MINERU_KEY).ifBlank {
+            if (BuildConfigKeys.isPlaceholder(BuildConfig.MINERU_API_KEY)) "" else BuildConfig.MINERU_API_KEY
+        }
+        val ocrProfiles = loadOcrProfiles(legacyMineruKey)
+        val activeOcrId = prefs[KEY_ACTIVE_OCR_PROFILE]
+            ?.takeIf { storedId -> ocrProfiles.any { it.id == storedId } }
+            ?: ocrProfiles.firstOrNull()?.id
         return SettingsSnapshot(
             // 占位符不能当成真 Key，否则「已配置」判断会误判为通过
-            mineruKey = readSecure(SECURE_MINERU_KEY).ifBlank {
-                if (BuildConfigKeys.isPlaceholder(BuildConfig.MINERU_API_KEY)) "" else BuildConfig.MINERU_API_KEY
-            },
-            // OCR 供应商（v0.0.78）：Key 存加密存储，URL/模型名走 DataStore
-            ocrProvider = OcrProvider.fromKey(prefs[KEY_OCR_PROVIDER]),
-            deepseekOcrBaseUrl = prefs[KEY_DEEPSEEK_OCR_BASE_URL]
-                ?: "https://api.deepseek.com",
-            deepseekOcrApiKey = readSecure(SECURE_DEEPSEEK_OCR_KEY),
-            deepseekOcrModel = prefs[KEY_DEEPSEEK_OCR_MODEL] ?: "deepseek-ocr",
+            mineruKey = legacyMineruKey,
             ocrProfiles = ocrProfiles,
             activeOcrProfileId = activeOcrId,
             llmProfiles = profiles,
             activeProfileId = activeId,
             imageProfiles = imageProfiles,
             activeImageProfileId = activeImageId,
-            visionProfiles = visionProfiles,
-            activeVisionProfileId = activeVisionId,
-            visionProfileId = prefs[KEY_VISION_PROFILE],
             themeMode = ThemeMode.fromKey(prefs[KEY_THEME_MODE]),
             accentTone = AccentTone.fromKey(prefs[KEY_ACCENT_TONE]),
             // 三个外观旋钮都是新增键：老用户库里没有，fromKey 一律回默认，
@@ -122,18 +114,8 @@ class SettingsStore(context: Context) {
             fontScale = FontScale.fromKey(prefs[KEY_FONT_SCALE]),
             font = AppFont.fromKey(prefs[KEY_FONT]),
             cornerStyle = CornerStyle.fromKey(prefs[KEY_CORNER_STYLE]),
-            networkMode = NetworkMode.fromKey(prefs[KEY_NETWORK_MODE]),
             reasoningEffort = ReasoningEffort.fromKey(prefs[KEY_REASONING_EFFORT]),
-            autoCompressTokens = normalizeAutoCompressTokens(prefs[KEY_AUTO_COMPRESS_TOKENS]),
-            loopGuardEnabled = prefs[KEY_LOOP_GUARD] ?: true,
-            // mineruModelVersion / ocrLanguage / forceOcr 已固定，不再从 prefs 读。
-            // 旧版本存下的值会被自然忽略——它们不再是 SettingsSnapshot 的构造参数。
-            attachOriginalImage = prefs[KEY_ATTACH_IMAGE] ?: true,
             imageLongEdgePx = prefs[KEY_IMAGE_LONG_EDGE] ?: 1280,
-            // 识别方式默认 AUTO：老用户没存过这个键，行为是「MinerU 优先、
-            // 不可用落大模型」——比从前的「没 Key 就失败」多一条活路，
-            // 配了 MinerU 的用户毫无感知。
-            recognitionMode = RecognitionMode.fromKey(prefs[KEY_RECOGNITION_MODE]),
             // 默认不带原图：打印错题本是给手写重做用的，贴照片反而挤掉作答空间。
             // 需要时可到设置页打开。
             printIncludeImage = prefs[KEY_PRINT_IMAGE] ?: false,
@@ -237,31 +219,18 @@ class SettingsStore(context: Context) {
 
     // ===== OCR 渠道（多套，可随时切换；同 LlmProfile 体系） =====
 
-    fun loadOcrProfiles(): List<OcrProfile> {
-        val existing = loadProfileList<OcrProfile>(SECURE_OCR_PROFILES)
-        if (existing.isNotEmpty()) return existing
-
-        val legacyMineruKey = readSecure(SECURE_MINERU_KEY).ifBlank {
-            if (BuildConfigKeys.isPlaceholder(BuildConfig.MINERU_API_KEY)) "" else BuildConfig.MINERU_API_KEY
-        }
-        val legacyDeepSeekKey = readSecure(SECURE_DEEPSEEK_OCR_KEY)
-        val legacyDeepSeekBase = "https://api.deepseek.com"
-        val legacyDeepSeekModel = "deepseek-ocr"
-
-        val initial = listOf(
-            OcrProfile.defaultMineru(legacyMineruKey),
-            OcrProfile.defaultDeepSeek(legacyDeepSeekKey, legacyDeepSeekBase, legacyDeepSeekModel)
-        )
-        saveOcrProfiles(initial)
-        return initial
+    fun loadOcrProfiles(legacyMineruKey: String = readSecure(SECURE_MINERU_KEY)): List<OcrProfile> {
+        val existing = parseMineruProfiles(readSecure(SECURE_OCR_PROFILES))
+        return mineruOnlyProfiles(existing, legacyMineruKey)
     }
 
     fun saveOcrProfiles(profiles: List<OcrProfile>) {
-        writeProfileList(SECURE_OCR_PROFILES, profiles)
+        writeProfileList(SECURE_OCR_PROFILES, profiles.filter { it.type == OcrType.MINERU })
         secureVersion.value += 1
     }
 
     suspend fun upsertOcrProfile(profile: OcrProfile) {
+        if (profile.type != OcrType.MINERU) return
         upsertProfileInternal(KEY_ACTIVE_OCR_PROFILE, profile,
             load = { loadOcrProfiles() },
             save = { saveOcrProfiles(it) })
@@ -305,34 +274,9 @@ class SettingsStore(context: Context) {
     suspend fun setActiveImageProfileId(id: String?) =
         setActiveIdByKey(KEY_ACTIVE_IMAGE_PROFILE, id)
 
-    // ===== 识图模型（独立多套，可切换；字段全由用户填，含模型名） =====
-
-    private fun loadVisionProfiles(): List<LlmProfile> =
-        loadProfileList(SECURE_VISION_PROFILES)
-
-    suspend fun saveVisionProfiles(profiles: List<LlmProfile>) {
-        writeProfileList(SECURE_VISION_PROFILES, profiles)
-        secureVersion.value += 1
-    }
-
-    suspend fun upsertVisionProfile(profile: LlmProfile) {
-        upsertProfileInternal(KEY_ACTIVE_VISION_PROFILE, profile,
-            load = { loadVisionProfiles() },
-            save = { saveVisionProfiles(it) })
-    }
-
-    suspend fun deleteVisionProfile(id: String) {
-        deleteProfileInternal(KEY_ACTIVE_VISION_PROFILE, id,
-            load = { loadVisionProfiles() },
-            save = { saveVisionProfiles(it) })
-    }
-
-    suspend fun setActiveVisionProfileId(id: String?) =
-        setActiveIdByKey(KEY_ACTIVE_VISION_PROFILE, id)
-
     // ===== 多套 Provider 配置的通用存取（v0.0.63 收敛） =====
     //
-    // LLM 接入 / 生图渠道 / 识图模型三套配置的存储逻辑完全同构，差异只在
+    // LLM 接入 / 生图渠道 / MinerU 三套配置的存储逻辑完全同构，差异只在
     // 序列化类型与存储键。此前每套 5 个方法逐字复制三份（约 180 行），
     // 改一处漏两处是这类复制的必然结局——收敛为下面四个泛型方法，
     // 上面的公共 API 全部保留（调用方零改动）。
@@ -361,8 +305,6 @@ class SettingsStore(context: Context) {
         activeKey: Preferences.Key<String>,
         profile: T,
         load: () -> List<T>,
-        // save 声明为 suspend：saveVisionProfiles 是挂起函数（识图模型保存
-        // 历史上就带 suspend），非挂起 lambda 里调用它会直接编译失败
         save: suspend (List<T>) -> Unit
     ) {
         val autoActivate = appContext.settingsDataStore.data.first()[activeKey].isNullOrBlank()
@@ -401,18 +343,7 @@ class SettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 指定专门的识图模型（传 null 表示不指定）。
-     *
-     * 只存 id，不存整套配置：模型配置本身在 [loadProfiles] 里维护，
-     * 这里存副本就会有两份真相（改了 Key 这边不知道）。
-     */
-    suspend fun setVisionProfileId(id: String?) {
-        appContext.settingsDataStore.edit { prefs ->
-            if (id == null) prefs.remove(KEY_VISION_PROFILE) else prefs[KEY_VISION_PROFILE] = id
-        }
-    }
-
+    /** 保存 MinerU Key；同时兼容旧版单独存储的 Key。 */
     suspend fun setMineruKey(value: String) {
         securePrefs.edit().putString(SECURE_MINERU_KEY, value.trim()).apply()
         // 密钥写在 SharedPreferences 里，DataStore 不会感知这次写入。
@@ -420,30 +351,10 @@ class SettingsStore(context: Context) {
         secureVersion.value += 1
     }
 
-    // ===== OCR 配置（v0.0.78：MinerU / DeepSeek OCR 二选一） =====
-
-    suspend fun setOcrProvider(provider: OcrProvider) = editString(KEY_OCR_PROVIDER, provider.name)
-
-    suspend fun setDeepseekOcrBaseUrl(value: String) =
-        editString(KEY_DEEPSEEK_OCR_BASE_URL, value.trim())
-
-    suspend fun setDeepseekOcrModel(value: String) =
-        editString(KEY_DEEPSEEK_OCR_MODEL, value.trim())
-
-    suspend fun setDeepseekOcrApiKey(value: String) {
-        securePrefs.edit().putString(SECURE_DEEPSEEK_OCR_KEY, value.trim()).apply()
-        // 与 setMineruKey 同理：加密存储的写入 DataStore 感知不到
-        secureVersion.value += 1
-    }
-
     // ===== MinerU / 识别参数 =====
 
     // setMineruModelVersion / setOcrLanguage / setForceOcr 已随设置项一并移除。
     // 对应的 KEY_ 常量也删了——留着会让人以为还能通过 DataStore 改。
-
-    suspend fun setAttachOriginalImage(value: Boolean) = editBoolean(KEY_ATTACH_IMAGE, value)
-
-    suspend fun setRecognitionMode(value: RecognitionMode) = editString(KEY_RECOGNITION_MODE, value.name.lowercase())
 
     suspend fun setImageLongEdgePx(value: Int) = editInt(KEY_IMAGE_LONG_EDGE, value)
 
@@ -521,39 +432,6 @@ class SettingsStore(context: Context) {
      * 系统提示词注入和用户阅读，一次改写就是一份自洽的新文档；
      * 版本号让界面能说清「现在是第几版」，改坏了也知道退过几步。
      */
-    // ===== 资料库向量化（v0.0.113）=====
-
-    private val KEY_EMBEDDING_MODEL = stringPreferencesKey("library_embedding_model")
-    private val KEY_EMBEDDING_BASE_URL = stringPreferencesKey("library_embedding_base_url")
-    private val KEY_EMBEDDING_API_KEY = stringPreferencesKey("library_embedding_api_key")
-
-    /**
-     * 资料库向量化配置（v0.0.119）。
-     *
-     * 三项都是「留空即回退」：地址 / Key 空着就跟当前大模型配置共用，
-     * 模型名空着就等于没启用语义检索。读取时一次取齐，调用方不必拼。
-     */
-    suspend fun embeddingConfigNow(): EmbeddingConfig {
-        val prefs = appContext.settingsDataStore.data.first()
-        return EmbeddingConfig(
-            baseUrl = prefs[KEY_EMBEDDING_BASE_URL].orEmpty(),
-            apiKey = prefs[KEY_EMBEDDING_API_KEY].orEmpty(),
-            model = prefs[KEY_EMBEDDING_MODEL].orEmpty()
-        )
-    }
-
-    suspend fun setEmbeddingConfig(config: EmbeddingConfig) {
-        appContext.settingsDataStore.edit { prefs ->
-            fun put(key: Preferences.Key<String>, value: String) {
-                val trimmed = value.trim()
-                if (trimmed.isEmpty()) prefs.remove(key) else prefs[key] = trimmed
-            }
-            put(KEY_EMBEDDING_BASE_URL, config.baseUrl)
-            put(KEY_EMBEDDING_API_KEY, config.apiKey)
-            put(KEY_EMBEDDING_MODEL, config.model)
-        }
-    }
-
     suspend fun saveMemoryDocument(text: String) {
         appContext.settingsDataStore.edit { prefs ->
             prefs[KEY_MEMORY_DOC] = text
@@ -756,16 +634,6 @@ class SettingsStore(context: Context) {
     /** 设置全局圆角倍数（v0.0.94）。写入即生效。 */
     suspend fun setCornerStyle(corner: CornerStyle) = editString(KEY_CORNER_STYLE, corner.name)
 
-    /** 设置网络出口模式。写入即生效（NetworkRouter 每次建连前读）。 */
-    suspend fun setNetworkMode(mode: NetworkMode) {
-        val value = when (mode) {
-            NetworkMode.SYSTEM -> "system"
-            NetworkMode.DIRECT -> "direct"
-            NetworkMode.AUTO -> "auto"
-        }
-        editString(KEY_NETWORK_MODE, value)
-    }
-
     /** 开关会话联网搜索。写入即生效，下一轮对话带上。 */
     suspend fun setChatSearchEnabled(value: Boolean) =
         editBoolean(KEY_CHAT_SEARCH_ENABLED, value)
@@ -785,16 +653,6 @@ class SettingsStore(context: Context) {
     /** 设置对话思考强度。写入即生效，下一次请求带上。 */
     suspend fun setReasoningEffort(effort: ReasoningEffort) {
         editString(KEY_REASONING_EFFORT, effort.key ?: "off")
-    }
-
-    /** 自动压缩阈值（v0.0.135）：非法值收敛到默认档，见 [normalizeAutoCompressTokens]。 */
-    suspend fun setAutoCompressTokens(tokens: Int) {
-        editInt(KEY_AUTO_COMPRESS_TOKENS, normalizeAutoCompressTokens(tokens))
-    }
-
-    /** 循环输出保护开关（v0.0.135）。 */
-    suspend fun setLoopGuardEnabled(enabled: Boolean) {
-        editBoolean(KEY_LOOP_GUARD, enabled)
     }
 
     // ===== 清空（恢复出厂） =====
@@ -823,11 +681,8 @@ class SettingsStore(context: Context) {
         const val SECURE_FILE = "mistakebook_secure_prefs"
         const val SECURE_MINERU_KEY = "mineru_api_key"
 
-        /** DeepSeek OCR 的 Key（v0.0.78，加密存储，与 MinerU 各自独立）。 */
-        const val SECURE_DEEPSEEK_OCR_KEY = "deepseek_ocr_api_key"
         const val SECURE_LLM_PROFILES = "llm_profiles_json"
         const val SECURE_IMAGE_PROFILES = "image_profiles_json"
-        const val SECURE_VISION_PROFILES = "vision_profiles_json"
         const val SECURE_OCR_PROFILES = "ocr_profiles_json"
         val KEY_ACTIVE_OCR_PROFILE = stringPreferencesKey("active_ocr_profile_id")
 
@@ -847,18 +702,8 @@ class SettingsStore(context: Context) {
         /** 全局圆角倍数（v0.0.94）：存枚举名，认不出回默认。 */
         val KEY_CORNER_STYLE = stringPreferencesKey("corner_style")
 
-        // ===== OCR 配置（v0.0.78） =====
-        val KEY_OCR_PROVIDER = stringPreferencesKey("ocr_provider")
-        val KEY_DEEPSEEK_OCR_BASE_URL = stringPreferencesKey("deepseek_ocr_base_url")
-        val KEY_DEEPSEEK_OCR_MODEL = stringPreferencesKey("deepseek_ocr_model")
-        val KEY_NETWORK_MODE = stringPreferencesKey("network_mode")
         val KEY_REASONING_EFFORT = stringPreferencesKey("reasoning_effort")
-
-        val KEY_AUTO_COMPRESS_TOKENS = intPreferencesKey("auto_compress_tokens")
-        val KEY_LOOP_GUARD = booleanPreferencesKey("loop_guard_enabled")
-        val KEY_ATTACH_IMAGE = booleanPreferencesKey("attach_original_image")
         val KEY_IMAGE_LONG_EDGE = intPreferencesKey("image_long_edge")
-        val KEY_RECOGNITION_MODE = stringPreferencesKey("recognition_mode")
         val KEY_PRINT_IMAGE = booleanPreferencesKey("print_include_image")
         val KEY_PRINT_ANSWER = booleanPreferencesKey("print_show_answer")
         val KEY_ENHANCE_PHOTOS = booleanPreferencesKey("enhance_photos")
@@ -905,8 +750,23 @@ class SettingsStore(context: Context) {
         const val MAX_WORDBOOK_DAILY_GOAL = 500
         val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_llm_profile")
         val KEY_ACTIVE_IMAGE_PROFILE = stringPreferencesKey("active_image_profile")
-        val KEY_VISION_PROFILE = stringPreferencesKey("vision_profile_id")
-        val KEY_ACTIVE_VISION_PROFILE = stringPreferencesKey("active_vision_profile")
         val KEY_HOME_QUESTION_ORDER = stringPreferencesKey("home_question_order")
     }
+}
+
+internal fun mineruOnlyProfiles(
+    existing: List<OcrProfile>,
+    legacyMineruKey: String
+): List<OcrProfile> {
+    val mineru = existing.filter { it.type == OcrType.MINERU }.distinctBy { it.id }
+    if (mineru.isNotEmpty()) {
+        return mineru.map { profile ->
+            if (profile.apiKey.isBlank() && legacyMineruKey.isNotBlank()) {
+                profile.copy(apiKey = legacyMineruKey)
+            } else {
+                profile
+            }
+        }
+    }
+    return listOf(OcrProfile.defaultMineru(legacyMineruKey))
 }

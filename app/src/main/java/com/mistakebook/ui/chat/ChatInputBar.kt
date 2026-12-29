@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -129,6 +130,7 @@ import com.mistakebook.ui.common.ApiKeyRequiredDialog
 import com.mistakebook.ui.common.RichText
 import com.mistakebook.ui.common.rememberStreamTextDebounced
 import com.mistakebook.ui.common.containerViewModel
+import com.mistakebook.ui.theme.LocalAppSpacing
 import kotlinx.coroutines.Dispatchers
 import kotlin.math.PI
 import kotlin.math.sin
@@ -164,6 +166,7 @@ internal fun ChatInputBar(
     streaming: Boolean,
     attachments: List<PendingAttachment>,
     modelName: String,
+    modelAvailable: Boolean = true,
     /** T6 降级：待注入的资料库文件名与文件列表（chips 移除用）。 */
     libraryInjectionNames: List<String> = emptyList(),
     libraryFiles: List<java.io.File> = emptyList(),
@@ -182,6 +185,7 @@ internal fun ChatInputBar(
     onPickModel: () -> Unit,
     onRemoveAttachment: (Long) -> Unit
 ) {
+    val spacing = LocalAppSpacing.current
     // v0.0.121（issue #36）：批改开关从输入栏拆掉——题目会话与普通对话
     // 用同一个输入栏；批改改走对话历史的「题目批改」入口。
     // 输入栏与画布同色、零阴影，层次靠顶部 1dp 描边（与门户顶栏同一手法）：
@@ -205,10 +209,13 @@ internal fun ChatInputBar(
                 // 含导航栏区域，再叠一层 navigationBarsPadding 会让输入栏
                 // 浮在键盘上方一条导航栏的高度。
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = spacing.screen, vertical = spacing.sm)
         ) {
             if (libraryInjectionNames.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                ) {
                     libraryInjectionNames.forEach { name ->
                         LibraryInjectionChip(
                             fileName = name,
@@ -219,15 +226,18 @@ internal fun ChatInputBar(
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(spacing.xs))
             }
             if (attachments.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                ) {
                     attachments.forEach { attachment ->
                         PendingAttachmentChip(attachment = attachment, onRemove = { onRemoveAttachment(attachment.id) })
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(spacing.xs))
             }
 
             // 上段：输入区。去掉了描边——两段式布局里容器本身就是边界，
@@ -259,14 +269,14 @@ internal fun ChatInputBar(
                 // v0.0.58：生成中也能加附件（用户反馈「可以打字但不能添加图片」）。
                 // 附件只是排队成 pendingAttachments，等这一轮结束后随下一条消息发出，
                 // 与「打字」完全同权——没有理由只禁这一项。
-                IconButton(onClick = onAttach, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = onAttach, modifier = Modifier.size(spacing.control)) {
                     Icon(
                         Icons.Default.Add,
                         contentDescription = stringResource(R.string.chat_attach)
                     )
                 }
 
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(spacing.xs))
 
                 // 模型选择入口：圆形图标 + 当前模型名 + 下拉箭头。
                 // 一个 provider 常供应几十个模型，点这里弹出完整列表。
@@ -280,7 +290,8 @@ internal fun ChatInputBar(
                         .weight(1f)
                         .clip(MaterialTheme.shapes.large)
                         .clickable(onClick = onPickModel)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .heightIn(min = spacing.control)
+                        .padding(horizontal = spacing.sm, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -297,7 +308,7 @@ internal fun ChatInputBar(
                             )
                         }
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(spacing.sm))
                     Text(
                         text = modelName.ifBlank { stringResource(R.string.chat_model_unset) },
                         style = MaterialTheme.typography.bodyMedium,
@@ -316,7 +327,14 @@ internal fun ChatInputBar(
                 // 主按钮的角色由「在不在流式中 + 输入框空不空」定（见 chatPrimaryAction）：
                 // 生成中且没打字 = 停止；生成中打了字 = 把这一轮发出去 steer 当前输出；
                 // 没在生成 = 普通发送。图标跟着角色换，用户点下去前就知道会发生什么。
-                val action = chatPrimaryAction(streaming = streaming, hasInput = text.isNotBlank())
+                val action = chatPrimaryAction(
+                    streaming = streaming,
+                    hasInput = text.isNotBlank(),
+                    hasReadyAttachment = attachments.any {
+                        it.status == com.mistakebook.domain.AttachmentStatus.READY
+                    },
+                    modelAvailable = modelAvailable
+                )
                 FilledIconButton(
                     onClick = {
                         when (action) {
@@ -330,11 +348,10 @@ internal fun ChatInputBar(
                         hasInput = text.isNotBlank(),
                         hasReadyAttachment = attachments.any {
                             it.status == com.mistakebook.domain.AttachmentStatus.READY
-                        }
+                        },
+                        modelAvailable = modelAvailable
                     ),
-                    // 44dp 的实心圆贴着最右下角显得顶格，缩到 40dp：视觉轻一档，
-                    // 右边距也由输入栏自身的 16dp 让出来，不再顶到屏幕边。
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(spacing.control)
                 ) {
                     Icon(
                         imageVector = if (streaming && action != ChatPrimaryAction.STEER) {
@@ -369,10 +386,15 @@ internal enum class ChatPrimaryAction { SEND, STOP, STEER }
  * 这颗按钮就该把话递上去 steer 当前输出；没打字才是停止」——
  * 旧实现只看 streaming，于是想插话只能先停止再发送，多一步且思路被打断。
  */
-internal fun chatPrimaryAction(streaming: Boolean, hasInput: Boolean): ChatPrimaryAction =
+internal fun chatPrimaryAction(
+    streaming: Boolean,
+    hasInput: Boolean,
+    hasReadyAttachment: Boolean = false,
+    modelAvailable: Boolean = true
+): ChatPrimaryAction =
     when {
         !streaming -> ChatPrimaryAction.SEND
-        hasInput -> ChatPrimaryAction.STEER
+        (hasInput || hasReadyAttachment) && modelAvailable -> ChatPrimaryAction.STEER
         else -> ChatPrimaryAction.STOP
     }
 
@@ -385,11 +407,15 @@ internal fun chatPrimaryAction(streaming: Boolean, hasInput: Boolean): ChatPrima
 internal fun chatPrimaryEnabled(
     action: ChatPrimaryAction,
     hasInput: Boolean,
-    hasReadyAttachment: Boolean
+    hasReadyAttachment: Boolean,
+    modelAvailable: Boolean = true
 ): Boolean = when (action) {
     ChatPrimaryAction.STOP, ChatPrimaryAction.STEER -> true
-    ChatPrimaryAction.SEND -> hasInput || hasReadyAttachment
+    ChatPrimaryAction.SEND -> modelAvailable && (hasInput || hasReadyAttachment)
 }
+
+internal fun chatModelAvailable(profileConfigured: Boolean, modelName: String): Boolean =
+    profileConfigured && modelName.isNotBlank()
 
 
 @Composable
@@ -465,11 +491,11 @@ internal fun PendingAttachmentChip(
                     )
                 }
             }
-            IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Default.Close,
                     contentDescription = stringResource(R.string.chat_attachment_remove),
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

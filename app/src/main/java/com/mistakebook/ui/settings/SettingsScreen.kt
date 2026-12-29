@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,10 +47,12 @@ import com.mistakebook.ui.badge.BadgeEntrySection
 import com.mistakebook.di.AppContainer
 import com.mistakebook.review.ReviewScheduler
 import com.mistakebook.ui.common.containerViewModel
+import com.mistakebook.ui.common.AppContentContainer
+import com.mistakebook.ui.theme.LocalAppSpacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// 设置页：Key 与大模型配置、识别参数、打印默认项、复习提醒、数据管理。
+// 设置页：接入配置、学习偏好、数据管理与外观。
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -80,6 +83,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val spacing = LocalAppSpacing.current
     var showAddProfile by remember { mutableStateOf(false) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -145,13 +149,13 @@ fun SettingsScreen(
             androidx.compose.material3.ScaffoldDefaults.contentWindowInsets
         }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
+        AppContentContainer(modifier = Modifier.padding(padding)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.screen, vertical = spacing.lg)
+            ) {
             // v0.0.54：设置页改成**三层目录**——分类卡（3 个，全局互斥）
             // → 类内分组（沿用 CollapsibleSettingsGroup，全局互斥）→ 具体设置项。
             //
@@ -161,27 +165,20 @@ fun SettingsScreen(
             // 3 选 1 定大类 → 类内再选分组。
             //
             // 分类与分组映射（一项不丢，v0.0.124 重组）：
-            //   AI 与识别: 识别方式、OCR 配置、大模型配置、识图模型、
-            //     生图渠道、联网搜索、记忆
+            //   AI 与识别: MinerU、大模型、生图渠道、联网搜索
             //   学习: 学习工具（资料库/成就墙）、背单词、番茄钟、复习提醒、
             //     打印默认——背单词与番茄钟从「学习工具」里拆出来独立成组，
             //     用户点名「功能很多但不好找」，一级分组名直接可见才好找
             //   数据: 数据与备份、已归档内容、单词书数据、番茄钟数据——
             //     数据类入口原来散在「通用」卡的三处，收拢到一张卡
-            //   通用: 主题外观、用量统计、网络与代理（高级）、关于与更新
+            //   通用: 主题外观、用量统计、关于与更新
             SettingsCategoryCard(
                 title = stringResource(R.string.settings_group_ai),
-                summary = "大模型、识图、生图、搜索的 Key 与参数",
+                summary = stringResource(R.string.settings_ai_summary),
                 icon = Icons.Default.Psychology
             ) {
-                CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_recognition_mode), nested = true) {
-                    RecognitionModeSection(state = state, viewModel = viewModel)
-                }
-
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_ocr), nested = true) {
                     MineruKeySection(state = state, viewModel = viewModel)
-                    Spacer(Modifier.height(12.dp))
-                    MineruParamsSection(state = state, viewModel = viewModel)
                 }
 
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_llm), nested = true) {
@@ -190,12 +187,8 @@ fun SettingsScreen(
                         viewModel = viewModel,
                         onAddProfileClick = { showAddProfile = true }
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     ReasoningEffortSection(state = state, viewModel = viewModel)
-                }
-
-                CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_vision_model), nested = true) {
-                    VisionProfilesSection(state = state, viewModel = viewModel)
                 }
 
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_image_gen), nested = true) {
@@ -206,24 +199,11 @@ fun SettingsScreen(
                     SearchProviderSection(state = state, viewModel = viewModel)
                 }
 
-                CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_context), nested = true) {
-                    ContextLoopSection(state = state, viewModel = viewModel)
-                }
-
-                CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_memory), nested = true) {
-                    // 记忆是「让模型认识这个用户」的地方，跟模型配置同属 AI 一侧；
-                    // 放进通用组的话，用户会以为它和数据备份是一类东西。
-                    SettingsEntryRow(
-                        titleRes = R.string.settings_memory_entry,
-                        icon = Icons.Default.Memory,
-                        onOpen = onOpenMemory
-                    )
-                }
             }
 
             SettingsCategoryCard(
                 title = stringResource(R.string.settings_group_learning),
-                summary = "背单词、番茄钟、复习提醒、打印与学习资料",
+                summary = stringResource(R.string.settings_learning_summary),
                 icon = Icons.AutoMirrored.Filled.MenuBook
             ) {
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_learning_tools), nested = true) {
@@ -231,7 +211,7 @@ fun SettingsScreen(
                     // 首页图标行每一寸都要留给刷题主流程入口（用户每天进来
                     // 是为了做题，不是为了看徽章），成就墙是阶段性回访目标。
                     LibraryEntrySection(onOpen = onOpenLibrary)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     BadgeEntrySection(onOpen = onOpenBadgeWall)
                 }
 
@@ -262,9 +242,17 @@ fun SettingsScreen(
             // 数据重置原来散在「通用」卡的三处，找哪个都要先想起它在哪。
             SettingsCategoryCard(
                 title = stringResource(R.string.settings_group_data),
-                summary = "备份、归档与数据重置",
+                summary = stringResource(R.string.settings_data_summary),
                 icon = Icons.Default.Storage
             ) {
+                CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_memory), nested = true) {
+                    SettingsEntryRow(
+                        titleRes = R.string.settings_memory_entry,
+                        icon = Icons.Default.Memory,
+                        onOpen = onOpenMemory
+                    )
+                }
+
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_data_backup), nested = true) {
                     DataManageSection(
                         container = container,
@@ -282,13 +270,13 @@ fun SettingsScreen(
                         icon = Icons.Default.Archive,
                         onOpen = onOpenArchivedQuestions
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     SettingsEntryRow(
                         titleRes = R.string.settings_archived_sessions,
                         icon = Icons.Default.Forum,
                         onOpen = onOpenArchivedSessions
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(spacing.sm))
                     // v0.0.126（issue #37）：番茄钟任务也能归档，但归档后
                     // 原本没有任何界面能看到它——用户「找不到、不能恢复」。
                     SettingsEntryRow(
@@ -314,23 +302,19 @@ fun SettingsScreen(
 
             SettingsCategoryCard(
                 title = stringResource(R.string.settings_group_general),
-                summary = "外观、用量、网络与关于",
+                summary = stringResource(R.string.settings_general_summary),
                 icon = Icons.Default.Settings
             ) {
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_appearance), nested = true) {
                     ThemeModeSection(state = state, viewModel = viewModel)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     TextStyleSection(state = state, viewModel = viewModel)
                 }
 
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_usage), nested = true) {
                     LlmUsageSection(container = container)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(spacing.md))
                     MineruUsageSection(container = container)
-                }
-
-                CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_network), nested = true) {
-                    NetworkProxySection(state = state, viewModel = viewModel)
                 }
 
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_about), nested = true) {
@@ -339,7 +323,8 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(spacing.xl))
+            }
         }
     }
 

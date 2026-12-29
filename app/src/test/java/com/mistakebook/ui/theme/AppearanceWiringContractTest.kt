@@ -50,15 +50,15 @@ class AppearanceWiringContractTest {
 
         assertTrue(
             "漏传 fontScale = 字号旋钮整个失效",
-            main.contains("fontScale = settings.fontScale")
+            main.contains("fontScale = settings?.fontScale")
         )
         assertTrue(
             "漏传 font = 字体旋钮整个失效",
-            main.contains("font = settings.font")
+            main.contains("font = settings?.font")
         )
         assertTrue(
             "漏传 corner = 圆角旋钮整个失效",
-            main.contains("corner = settings.cornerStyle")
+            main.contains("corner = settings?.cornerStyle")
         )
     }
 

@@ -85,46 +85,18 @@ class Version81FeaturesContractTest {
     }
 
     @Test
-    fun `OcrProfile 智能适配端点且 SettingsSnapshot 兼容 mineruConfigured`() {
-        val xfProfile = OcrProfile(
-            name = "讯飞星辰",
-            type = OcrType.OPENAI_VISION,
-            baseUrl = "https://maas-api.cn-huabei-1.xf-yun.com/v2/chat/completions",
-            model = "xopdeepseekocr"
-        )
-        assertEquals("https://maas-api.cn-huabei-1.xf-yun.com/v2/chat/completions", xfProfile.endpointUrl())
-
-        val responsesProfile = OcrProfile(
-            name = "讯飞 Responses 端点",
-            type = OcrType.OPENAI_VISION,
-            baseUrl = "https://maas-api.cn-huabei-1.xf-yun.com/v1/responses",
-            model = "xopdeepseekocr"
-        )
-        assertEquals("https://maas-api.cn-huabei-1.xf-yun.com/v1/responses", responsesProfile.endpointUrl())
-
-        val bareProfile = OcrProfile(
-            name = "裸域名端点",
-            type = OcrType.OPENAI_VISION,
-            baseUrl = "https://api.openai.com",
-            model = "gpt-4o"
-        )
-        assertEquals("https://api.openai.com/v1/chat/completions", bareProfile.endpointUrl())
-
+    fun `旧非 MinerU OCR 配置被忽略且 MinerU 兼容旧 Key`() {
         val snapshot = SettingsSnapshot(
-            ocrProfiles = listOf(
-                OcrProfile(
-                    id = "test_deepseek",
-                    name = "DeepSeek OCR",
-                    type = OcrType.OPENAI_VISION,
-                    apiKey = "sk-test",
-                    model = "xopdeepseekocr"
-                )
-            ),
-            activeOcrProfileId = "test_deepseek",
-            mineruKey = "" // 即使老 MinerU key 为空
+            ocrProfiles = emptyList(),
+            activeOcrProfileId = null,
+            mineruKey = "fake-mineru-key"
         )
-        assertTrue("只要当前激活的 OCR profile 已配置 key，ocrConfigured 必须为 true", snapshot.ocrConfigured)
+        assertTrue(snapshot.ocrConfigured)
         assertTrue("mineruConfigured 属性必须委托给 ocrConfigured 防拦截", snapshot.mineruConfigured)
+        val onlyLegacy = snapshot.copy(ocrProfiles = listOf(
+            OcrProfile(type = OcrType.LEGACY_VISION, apiKey = "fake-old-key")
+        ), mineruKey = "")
+        assertFalse(onlyLegacy.ocrConfigured)
     }
 
     @Test
@@ -134,8 +106,12 @@ class Version81FeaturesContractTest {
         assertTrue("keyOf 生成必须包含图片头部字节哈希防换图同名拦截", imageOcrSrc.contains("headBytes"))
 
         val ocrEngineSrc = readSource("app/src/main/java/com/mistakebook/net/ocr/OcrEngine.kt")
-        assertTrue("OcrEngine 必须设置 callTimeout 严格超时", ocrEngineSrc.contains(".callTimeout("))
-        assertTrue("OcrEngine 必须设置 180 秒协程超时熔断", ocrEngineSrc.contains("withTimeoutOrNull(180_000L)"))
+        assertTrue("OcrEngine 不得吞掉协程取消", ocrEngineSrc.contains("if (thrown is CancellationException) throw thrown"))
+        val mineruSrc = readSource("app/src/main/java/com/mistakebook/pipeline/MineruClient.kt")
+        assertTrue("MinerU 必须有总轮询预算", mineruSrc.contains("TOTAL_TIMEOUT_MS = 360_000L"))
+        assertTrue("MinerU 网络调用不得吞掉协程取消", mineruSrc.contains("catch (cancelled: kotlinx.coroutines.CancellationException)"))
+        val httpSrc = readSource("app/src/main/java/com/mistakebook/net/HttpFactory.kt")
+        assertTrue("共享 HTTP 客户端必须限制单次调用超时", httpSrc.contains(".callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)"))
     }
 
     @Test

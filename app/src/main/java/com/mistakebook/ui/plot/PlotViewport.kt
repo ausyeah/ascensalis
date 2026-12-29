@@ -70,13 +70,33 @@ data class PlotViewport(
         )
     }
 
-    /** 数据 x → 画布像素 x（画布即绘图区，四周不留边）。 */
+    /** 数据 x → 画布像素 x（旧调用按完整画布换算）。 */
     fun xToPx(x: Double, widthPx: Float): Double = (x - xMin) / xSpan * widthPx
+
+    /** 数据 x → 实际绘图区像素 x。 */
+    fun xToPx(x: Double, bounds: ContentBounds): Double =
+        bounds.left + (x - xMin) / xSpan * bounds.width
 
     /** 数据 y → 画布像素 y（屏幕 y 向下，所以是减）。 */
     fun yToPx(y: Double, heightPx: Float): Double = heightPx - (y - yMin) / ySpan * heightPx
 
+    /** 数据 y → 实际绘图区像素 y。 */
+    fun yToPx(y: Double, bounds: ContentBounds): Double =
+        bounds.bottom - (y - yMin) / ySpan * bounds.height
+
+    data class ContentBounds(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+        val width: Float get() = right - left
+        val height: Float get() = bottom - top
+    }
+
     companion object {
+
+        /** 曲线贴边时留出半个笔画，避免圆头描边跨出画布形成一条贴边色线。 */
+        fun contentBounds(widthPx: Float, heightPx: Float, insetPx: Float): ContentBounds {
+            val horizontal = insetPx.coerceIn(0f, widthPx / 2f)
+            val vertical = insetPx.coerceIn(0f, heightPx / 2f)
+            return ContentBounds(horizontal, vertical, widthPx - horizontal, heightPx - vertical)
+        }
 
         /** 复位时 x 轴的半宽：-10..10，与工具路径的默认区间同一个口径。 */
         const val DEFAULT_X_HALF_SPAN = 10.0
@@ -91,13 +111,14 @@ data class PlotViewport(
          * y 不是也写死 ±10：手机上的画布不是正方形，照抄会让单位圆变椭圆。
          * 画布尺寸还没量出来（宽或高为 0）时退回正方形，等量到再复位一次。
          */
-        fun default(widthPx: Float, heightPx: Float): PlotViewport {
+        fun default(widthPx: Float, heightPx: Float, insetPx: Float = 0f): PlotViewport {
             val half = DEFAULT_X_HALF_SPAN
-            if (widthPx <= 0f || heightPx <= 0f) {
+            val bounds = contentBounds(widthPx, heightPx, insetPx)
+            if (bounds.width <= 0f || bounds.height <= 0f) {
                 return PlotViewport(-half, half, -half, half)
             }
-            val perPixel = (2 * half) / widthPx
-            val yHalf = perPixel * heightPx / 2.0
+            val perPixel = (2.0 * half) / bounds.width
+            val yHalf = perPixel * bounds.height / 2.0
             return PlotViewport(-half, half, -yHalf, yHalf)
         }
     }

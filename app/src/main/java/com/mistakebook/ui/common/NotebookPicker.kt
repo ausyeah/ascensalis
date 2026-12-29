@@ -1,6 +1,7 @@
 package com.mistakebook.ui.common
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import com.mistakebook.R
 import com.mistakebook.data.local.entities.Notebook
+import com.mistakebook.ui.theme.LocalAppSpacing
 
 /**
  * 错题本选择器：编辑页与详情页共用。
@@ -40,6 +42,7 @@ fun NotebookPicker(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val spacing = LocalAppSpacing.current
     val selected = notebooks.firstOrNull { it.id == selectedId }
     val display = selected?.name ?: stringResource(R.string.notebook_filter)
 
@@ -50,8 +53,10 @@ fun NotebookPicker(
             readOnly = true,
             singleLine = true,
             label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-            shape = MaterialTheme.shapes.extraSmall,
-            modifier = Modifier.fillMaxWidth()
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = spacing.control)
         )
         Box(
             modifier = Modifier
@@ -72,7 +77,7 @@ fun NotebookPicker(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(notebook.name)
                             if (notebook.isDefault) {
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(spacing.sm))
                                 Text(
                                     text = stringResource(R.string.notebook_default_badge),
                                     style = MaterialTheme.typography.labelSmall,

@@ -1,5 +1,7 @@
 # v0.0.54 后续优化记录（Task A~D）
 
+> 历史记录：本文的 `improve/v0.0.54-math-svg-a11y-settings` 分支名、旧测试数量、旧截图基线和当时“无 Android SDK/JVM”的验证限制均已过时，不代表当前 main 工作区。当前实现与最终验证见 `UI_OPTIMIZATION_REPORT.md`。
+
 本文件记录 `improve/v0.0.54-math-svg-a11y-settings` 分支上四个优化的动机、测量数据与取舍。
 只做优化与测试/文档，不合并、不发版由单独的版本步骤处理；未触碰滚动锚定代理的工作与资料库/成就墙 WIP。
 

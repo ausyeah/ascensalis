@@ -4,9 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,26 +18,27 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -46,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -53,8 +58,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -62,9 +72,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.mistakebook.R
 import com.mistakebook.di.AppContainer
 import com.mistakebook.math.CurveSampler
@@ -73,7 +83,18 @@ import com.mistakebook.math.FunctionSampler
 import com.mistakebook.math.PlotCurve
 import com.mistakebook.ui.chat.ChatViewModel
 import com.mistakebook.ui.common.containerViewModel
+import com.mistakebook.ui.common.AppFormSection
+import com.mistakebook.ui.common.AppTextField
+import com.mistakebook.ui.theme.LocalAppSpacing
 import com.mistakebook.ui.theme.LocalDarkTheme
+import com.mistakebook.ui.theme.CurveBlueDark
+import com.mistakebook.ui.theme.CurveBlueLight
+import com.mistakebook.ui.theme.CurveGreenDark
+import com.mistakebook.ui.theme.CurveGreenLight
+import com.mistakebook.ui.theme.CurvePurpleDark
+import com.mistakebook.ui.theme.CurvePurpleLight
+import com.mistakebook.ui.theme.CurveRedDark
+import com.mistakebook.ui.theme.CurveRedLight
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -85,17 +106,17 @@ import kotlin.math.abs
  * 根本看不见。色相写死是有意的：它不是主题色，是**曲线身份**。
  */
 private val CURVE_COLORS_LIGHT = listOf(
-    Color(0xFF1B4ED8),
-    Color(0xFFC62828),
-    Color(0xFF2E7D32),
-    Color(0xFF6A1B9A)
+    CurveBlueLight,
+    CurveRedLight,
+    CurveGreenLight,
+    CurvePurpleLight
 )
 
 private val CURVE_COLORS_DARK = listOf(
-    Color(0xFF8AB4FF),
-    Color(0xFFFF8A80),
-    Color(0xFF81C784),
-    Color(0xFFCE93D8)
+    CurveBlueDark,
+    CurveRedDark,
+    CurveGreenDark,
+    CurvePurpleDark
 )
 
 /**
@@ -154,13 +175,19 @@ fun GraphingCalculatorScreen(
     // 一格（跑得越快抖得越明显）。读 State 对象没有这个时间差。
     val viewportState = remember { mutableStateOf<PlotViewport?>(null) }
     val canvasSizeState = remember { mutableStateOf(IntSize.Zero) }
-    var viewport by viewportState
-    var canvasSize by canvasSizeState
+    val viewport = viewportState.value
+    val canvasSize = canvasSizeState.value
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val spacing = LocalAppSpacing.current
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val editorMaxHeight = if (landscape) 160.dp else 288.dp
 
-    val rows = remember(expressions) { expressions.map(::curveRowOf) }
+    val rows = remember(expressions, context) { expressions.map { text -> curveRowOf(text, context) } }
     val colors = if (LocalDarkTheme.current) CURVE_COLORS_DARK else CURVE_COLORS_LIGHT
+    val contentInset = plotContentInset()
 
     val needExpressionText = stringResource(R.string.plot_dialog_need_expression)
     val plotFailedTemplate = stringResource(R.string.plot_dialog_error)
@@ -169,9 +196,10 @@ fun GraphingCalculatorScreen(
     // （照抄 ±10 会把单位圆画成椭圆）。量到之前画布上什么都不画，一帧的事。
     LaunchedEffect(canvasSize) {
         if (viewport == null && canvasSize.width > 0 && canvasSize.height > 0) {
-            viewport = PlotViewport.default(
+            viewportState.value = PlotViewport.default(
                 canvasSize.width.toFloat(),
-                canvasSize.height.toFloat()
+                canvasSize.height.toFloat(),
+                contentInset.value
             )
         }
     }
@@ -179,7 +207,11 @@ fun GraphingCalculatorScreen(
     fun resetViewport() {
         val size = canvasSize
         if (size.width <= 0 || size.height <= 0) return
-        viewport = PlotViewport.default(size.width.toFloat(), size.height.toFloat())
+        viewportState.value = PlotViewport.default(
+            size.width.toFloat(),
+            size.height.toFloat(),
+            contentInset.value
+        )
     }
 
     fun saveToChat() {
@@ -242,112 +274,221 @@ fun GraphingCalculatorScreen(
             )
         }
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            PlotCanvasBox(
-                rows = rows,
-                colors = colors,
-                viewport = viewportState,
-                canvasSize = canvasSizeState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .onSizeChanged { canvasSizeState.value = it }
-            )
-            HorizontalDivider()
+            if (!landscape) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PlotCanvasPanel(
+                        rows = rows,
+                        colors = colors,
+                        viewport = viewportState,
+                        canvasSize = canvasSizeState,
+                        contentInset = contentInset,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FunctionEditorPanel(
+                        expressions = expressions,
+                        rows = rows,
+                        colors = colors,
+                        viewport = viewport,
+                        canvasSize = canvasSize,
+                        contentInset = contentInset,
+                        maxHeight = editorMaxHeight,
+                        onExpressionsChange = { expressions = it },
+                        onResetViewport = { resetViewport() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    FunctionEditorPanel(
+                        expressions = expressions,
+                        rows = rows,
+                        colors = colors,
+                        viewport = viewport,
+                        canvasSize = canvasSize,
+                        contentInset = contentInset,
+                        maxHeight = editorMaxHeight,
+                        onExpressionsChange = { expressions = it },
+                        onResetViewport = { resetViewport() },
+                        modifier = Modifier
+                            .widthIn(max = 360.dp)
+                            .fillMaxWidth(0.42f)
+                            .fillMaxSize()
+                    )
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    PlotCanvasPanel(
+                        rows = rows,
+                        colors = colors,
+                        viewport = viewportState,
+                        canvasSize = canvasSizeState,
+                        contentInset = contentInset,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .fillMaxSize()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlotCanvasPanel(
+    rows: List<CurveRow>,
+    colors: List<Color>,
+    viewport: MutableState<PlotViewport?>,
+    canvasSize: MutableState<IntSize>,
+    contentInset: Dp,
+    modifier: Modifier = Modifier
+) {
+    val spacing = LocalAppSpacing.current
+    Column(modifier = modifier) {
+        PlotCanvasBox(
+            rows = rows,
+            colors = colors,
+            viewport = viewport,
+            canvasSize = canvasSize,
+            contentInset = contentInset,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .onSizeChanged { canvasSize.value = it }
+        )
+        Text(
+            text = stringResource(R.string.plotter_gesture_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = spacing.screen, vertical = spacing.sm)
+        )
+    }
+}
+
+@Composable
+internal fun FunctionEditorPanel(
+    expressions: List<String>,
+    rows: List<CurveRow>,
+    colors: List<Color>,
+    viewport: PlotViewport?,
+    canvasSize: IntSize,
+    contentInset: Dp,
+    maxHeight: Dp,
+    onExpressionsChange: (List<String>) -> Unit,
+    onResetViewport: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRowPositioned: (Int, LayoutCoordinates) -> Unit = { _, _ -> },
+    onAddActionPositioned: (LayoutCoordinates) -> Unit = {},
+    onMaximumHintPositioned: (LayoutCoordinates) -> Unit = {},
+    scrollState: ScrollState = rememberScrollState()
+) {
+    val spacing = LocalAppSpacing.current
+    BoxWithConstraints(
+        modifier = modifier
+            .heightIn(max = maxHeight)
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        val panelWidth = maxWidth
+        Box(
+            modifier = Modifier
+                .width(panelWidth)
+                .fillMaxHeight()
+                .heightIn(max = maxHeight)
+        ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    // 函数列表最多四条，给个上限：再多就把画布挤没了
-                    .heightIn(max = 288.dp)
-                    .verticalScroll(rememberScrollState())
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 6.dp, top = 4.dp)
-                ) {
-                    // 画布量出尺寸之前先按复位视口的口径显示（一帧的事）：
-                    // 这里的数字就是拖动/缩放后存进会话的那个 x 范围。
-                    val shown = viewport
-                        ?: PlotViewport.default(
-                            canvasSize.width.toFloat(),
-                            canvasSize.height.toFloat()
-                        )
-                    // 只有极坐标曲线时，视口的 x 范围其实就是 θ 范围：
-                    // 标签还写 "x ∈ …" 会让人以为极坐标也要设 x（v0.0.146）。
-                    val polarOnly = rows.isNotEmpty() && rows.all { it.curve is PlotCurve.Polar }
-                    val rangeText = if (polarOnly) {
-                        stringResource(
-                            R.string.plotter_theta_range,
-                            "0",
-                            FunctionSampler.formatTick(polarThetaMax(shown))
-                        )
-                    } else {
-                        stringResource(
-                            R.string.plotter_range,
-                            FunctionSampler.formatTick(shown.xMin),
-                            FunctionSampler.formatTick(shown.xMax)
-                        )
-                    }
-                    Text(
-                        text = rangeText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { resetViewport() }) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.plotter_reset))
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.plotter_functions),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp)
-                )
-
-                rows.forEachIndexed { index, row ->
-                    CurveRowEditor(
-                        row = row,
-                        color = colors[index % colors.size],
-                        removable = expressions.size > 1,
-                        onTextChange = { updated ->
-                            expressions = expressions.toMutableList().also { it[index] = updated }
-                        },
-                        onRemove = {
-                            expressions = expressions.toMutableList().also { it.removeAt(index) }
+                AppFormSection(
+                    title = stringResource(R.string.plotter_functions),
+                    description = stringResource(R.string.plotter_supported_functions),
+                    icon = Icons.Default.Functions,
+                    headerAction = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val shown = viewport
+                                ?: PlotViewport.default(
+                                    canvasSize.width.toFloat(),
+                                    canvasSize.height.toFloat(),
+                                    contentInset.value
+                                )
+                            val polarOnly = rows.isNotEmpty() && rows.all { it.curve is PlotCurve.Polar }
+                            val rangeText = if (polarOnly) {
+                                stringResource(
+                                    R.string.plotter_theta_range,
+                                    "0",
+                                    FunctionSampler.formatTick(polarThetaMax(shown))
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.plotter_range,
+                                    FunctionSampler.formatTick(shown.xMin),
+                                    FunctionSampler.formatTick(shown.xMax)
+                                )
+                            }
+                            Text(
+                                text = rangeText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onResetViewport,
+                                modifier = Modifier.heightIn(min = spacing.control)
+                            ) {
+                                Text(stringResource(R.string.plotter_reset))
+                            }
                         }
-                    )
-                }
-
-                if (expressions.size < FunctionPlotter.MAX_CURVES) {
-                    TextButton(
-                        onClick = { expressions = expressions + "" },
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.plot_dialog_add_curve))
                     }
-                } else {
-                    Text(
-                        text = stringResource(R.string.plotter_max_curves),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 24.dp, bottom = 8.dp)
-                    )
+                ) {
+                    rows.forEachIndexed { index, row ->
+                        CurveRowEditor(
+                            row = row,
+                            color = colors[index % colors.size],
+                            removable = expressions.size > 1,
+                            onTextChange = { updated ->
+                                onExpressionsChange(expressions.toMutableList().also { it[index] = updated })
+                            },
+                            onRemove = {
+                                onExpressionsChange(expressions.toMutableList().also { it.removeAt(index) })
+                            },
+                            onPositioned = { coordinates -> onRowPositioned(index, coordinates) }
+                        )
+                    }
+                    if (expressions.size < FunctionPlotter.MAX_CURVES) {
+                        TextButton(
+                            onClick = { onExpressionsChange(expressions + "") },
+                            modifier = Modifier
+                                .heightIn(min = spacing.control)
+                                .onGloballyPositioned(onAddActionPositioned)
+                        ) {
+                            Text(stringResource(R.string.plot_dialog_add_curve))
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.plotter_max_curves),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(start = spacing.sm)
+                                .onGloballyPositioned(onMaximumHintPositioned)
+                        )
+                    }
                 }
             }
         }
@@ -364,21 +505,21 @@ fun GraphingCalculatorScreen(
  * 重挂，它得随时读到最新视口（理由见调用处那段注释）。
  */
 @Composable
-private fun PlotCanvasBox(
+internal fun PlotCanvasBox(
     rows: List<CurveRow>,
     colors: List<Color>,
     viewport: MutableState<PlotViewport?>,
     canvasSize: MutableState<IntSize>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentInset: Dp = PLOT_CONTENT_INSET_DP.dp
 ) {
     val canvasDescription = stringResource(R.string.plotter_canvas_desc)
-    val gestureHint = stringResource(R.string.plotter_gesture_hint)
     // 画布内不能读主题（绘制 lambda 不是组合上下文），颜色与字体都提到这里
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val labelStyle = TextStyle(
+    val labelStyle = MaterialTheme.typography.labelSmall.merge(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 11.sp
+        fontWeight = FontWeight.Normal
     )
     val textMeasurer = rememberTextMeasurer()
 
@@ -386,40 +527,49 @@ private fun PlotCanvasBox(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .semantics { contentDescription = canvasDescription }
-            .pointerInput(Unit) {
+            .pointerInput(contentInset) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     val size = canvasSize.value
                     if (size.width <= 0 || size.height <= 0) return@detectTransformGestures
                     val width = size.width.toFloat()
                     val height = size.height.toFloat()
-                    val current = viewport.value ?: PlotViewport.default(width, height)
+                    val bounds = PlotViewport.contentBounds(width, height, contentInset.toPx())
+                    val current = viewport.value ?: PlotViewport.default(width, height, contentInset.toPx())
                     // 先平移再以捏合中心缩放：单指拖动时 zoom 恒为 1，
                     // 双指时两者同时生效，跟地图一个手感。
-                    var next = current.pan(pan.x, pan.y, width, height)
+                    var next = current.pan(pan.x, pan.y, bounds.width, bounds.height)
                     if (zoom != 1f) {
-                        next = next.zoom(zoom, centroid.x, centroid.y, width, height)
+                        next = next.zoom(
+                            zoom,
+                            (centroid.x - bounds.left).coerceIn(0f, bounds.width),
+                            (centroid.y - bounds.top).coerceIn(0f, bounds.height),
+                            bounds.width,
+                            bounds.height
+                        )
                     }
                     viewport.value = next
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(contentInset) {
                 // 双击复位：单独一个 detector。捏合要越过触摸 slop 才成立，
                 // 与双击互不干扰。
                 detectTapGestures(onDoubleTap = {
                     val size = canvasSize.value
                     if (size.width > 0 && size.height > 0) {
-                        viewport.value =
-                            PlotViewport.default(size.width.toFloat(), size.height.toFloat())
+                        viewport.value = PlotViewport.default(
+                            size.width.toFloat(),
+                            size.height.toFloat(),
+                            contentInset.toPx()
+                        )
                     }
                 })
             }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize().clipToBounds()) {
             val vp = viewport.value ?: return@Canvas
             if (size.width <= 0f || size.height <= 0f) return@Canvas
             if (vp.xSpan <= 0.0 || vp.ySpan <= 0.0) return@Canvas
-            val plotW = size.width
-            val plotH = size.height
+            val content = PlotViewport.contentBounds(size.width, size.height, contentInset.toPx())
 
             // ---- 网格与刻度：步长算法与 SVG 用同一套（niceStep/ticks） ----
             val xTicks = FunctionSampler.ticks(
@@ -429,39 +579,49 @@ private fun PlotCanvasBox(
                 vp.yMin, vp.yMax, FunctionSampler.niceStep(vp.ySpan, target = 6)
             )
             xTicks.forEach { x ->
-                val px = vp.xToPx(x, plotW).toFloat()
-                drawLine(gridColor, Offset(px, 0f), Offset(px, plotH), 1.dp.toPx())
+                val px = vp.xToPx(x, content).toFloat()
+                drawLine(gridColor, Offset(px, content.top), Offset(px, content.bottom), 1.dp.toPx())
             }
             yTicks.forEach { y ->
-                val py = vp.yToPx(y, plotH).toFloat()
-                drawLine(gridColor, Offset(0f, py), Offset(plotW, py), 1.dp.toPx())
+                val py = vp.yToPx(y, content).toFloat()
+                drawLine(gridColor, Offset(content.left, py), Offset(content.right, py), 1.dp.toPx())
             }
 
             // ---- 坐标轴：0 在窗口内就画在 0 处，否则贴边（与 SVG 导出同一口径，
             //      保证任何视口下都有一条轴可读） ----
             val hasXAxis = vp.yMin <= 0.0 && vp.yMax >= 0.0
             val hasYAxis = vp.xMin <= 0.0 && vp.xMax >= 0.0
-            val axisY = if (hasXAxis) vp.yToPx(0.0, plotH).toFloat() else plotH
-            val axisX = if (hasYAxis) vp.xToPx(0.0, plotW).toFloat() else 0f
-            drawLine(axisColor, Offset(0f, axisY), Offset(plotW, axisY), 1.6.dp.toPx())
-            drawLine(axisColor, Offset(axisX, 0f), Offset(axisX, plotH), 1.6.dp.toPx())
+            val axisY = if (hasXAxis) {
+                vp.yToPx(0.0, content).toFloat()
+            } else {
+                content.bottom
+            }.coerceIn(content.top, content.bottom)
+            val axisX = if (hasYAxis) {
+                vp.xToPx(0.0, content).toFloat()
+            } else {
+                content.left
+            }.coerceIn(content.left, content.right)
+            drawLine(axisColor, Offset(content.left, axisY), Offset(content.right, axisY), 1.6.dp.toPx())
+            drawLine(axisColor, Offset(axisX, content.top), Offset(axisX, content.bottom), 1.6.dp.toPx())
 
             // ---- 刻度数字 ----
-            // 画布没有留边（整块都是绘图区），所以贴着边框的那条轴要把数字翻到
-            // 轴的另一侧去，否则数字会被画到画布外面，用户只看到刻度线。
+            // 贴着绘图区边框的轴把数字翻到另一侧，保证标签仍在可见区域内。
             val gap = 8.dp.toPx()
-            val axisAtBottom = axisY > plotH - 24.dp.toPx()
+            val axisAtBottom = axisY > content.bottom - 24.dp.toPx()
             xTicks.forEach { x ->
                 if (abs(x) < 1e-9 && hasYAxis) return@forEach
                 val layout = textMeasurer.measure(
                     AnnotatedString(FunctionSampler.formatTick(x)), labelStyle
                 )
-                val left = (vp.xToPx(x, plotW).toFloat() - layout.size.width / 2f)
-                    .coerceIn(0f, (plotW - layout.size.width).coerceAtLeast(0f))
+                val left = (vp.xToPx(x, content).toFloat() - layout.size.width / 2f)
+                    .coerceIn(content.left, (content.right - layout.size.width).coerceAtLeast(content.left))
                 val top = if (axisAtBottom) axisY - gap - layout.size.height else axisY + gap
                 drawText(
                     layout,
-                    topLeft = Offset(left, top.coerceIn(0f, (plotH - layout.size.height).coerceAtLeast(0f)))
+                    topLeft = Offset(
+                        left,
+                        top.coerceIn(content.top, (content.bottom - layout.size.height).coerceAtLeast(content.top))
+                    )
                 )
             }
             yTicks.forEach { y ->
@@ -469,10 +629,10 @@ private fun PlotCanvasBox(
                 val layout = textMeasurer.measure(
                     AnnotatedString(FunctionSampler.formatTick(y)), labelStyle
                 )
-                val fitsLeft = axisX - gap - layout.size.width >= 0f
+                val fitsLeft = axisX - gap - layout.size.width >= content.left
                 val left = if (fitsLeft) axisX - gap - layout.size.width else axisX + gap
-                val top = (vp.yToPx(y, plotH).toFloat() - layout.size.height / 2f)
-                    .coerceIn(0f, (plotH - layout.size.height).coerceAtLeast(0f))
+                val top = (vp.yToPx(y, content).toFloat() - layout.size.height / 2f)
+                    .coerceIn(content.top, (content.bottom - layout.size.height).coerceAtLeast(content.top))
                 drawText(layout, topLeft = Offset(left, top))
             }
             // 原点只写一个 0（两条轴各写一次就是两个数字叠在一起）
@@ -487,8 +647,9 @@ private fun PlotCanvasBox(
                     layout,
                     topLeft = Offset(
                         left,
-                        (axisY + gap).coerceAtMost(
-                            (plotH - layout.size.height).coerceAtLeast(0f)
+                        (axisY + gap).coerceIn(
+                            content.top,
+                            (content.bottom - layout.size.height).coerceAtLeast(content.top)
                         )
                     )
                 )
@@ -506,8 +667,8 @@ private fun PlotCanvasBox(
                     xMax = vp.xMax,
                     yMin = vp.yMin,
                     yMax = vp.yMax,
-                    mapX = { x -> vp.xToPx(x, plotW) },
-                    mapY = { y -> vp.yToPx(y, plotH) },
+                    mapX = { x -> vp.xToPx(x, content) },
+                    mapY = { y -> vp.yToPx(y, content) },
                     thetaMin = 0.0,
                     thetaMax = thetaMax
                 )
@@ -534,66 +695,56 @@ private fun PlotCanvasBox(
             }
         }
 
-        Text(
-            text = gestureHint,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp)
-        )
     }
 }
 
 /** 一行表达式输入：颜色标识 + 文本框 + 删掉这条。 */
 @Composable
-private fun CurveRowEditor(
+internal fun CurveRowEditor(
     row: CurveRow,
     color: Color,
     removable: Boolean,
     onTextChange: (String) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onPositioned: (LayoutCoordinates) -> Unit = {}
 ) {
+    val spacing = LocalAppSpacing.current
+    val colorDescription = stringResource(R.string.plotter_curve_color)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(vertical = spacing.xs)
+            .onGloballyPositioned(onPositioned)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
         ) {
             // 颜色点：与画布上那条曲线同色，四条一起画时不用猜哪条是哪条
             Box(
                 modifier = Modifier
-                    .size(14.dp)
+                    .size(12.dp)
                     .clip(CircleShape)
                     .background(color)
+                    .semantics { contentDescription = colorDescription }
             )
-            OutlinedTextField(
+            AppTextField(
                 value = row.text,
                 onValueChange = onTextChange,
-                singleLine = true,
-                isError = row.error != null,
-                placeholder = { Text(stringResource(R.string.plot_dialog_curve_hint)) },
+                label = stringResource(R.string.plot_dialog_expressions),
+                helper = stringResource(R.string.plot_dialog_curve_hint),
+                singleLine = false,
+                error = row.error,
                 modifier = Modifier.weight(1f)
             )
             if (removable) {
                 IconButton(onClick = onRemove) {
                     Icon(
                         Icons.Default.Close,
-                        contentDescription = stringResource(R.string.plot_dialog_remove_curve)
+                        contentDescription = stringResource(R.string.plotter_remove_curve_named, row.text)
                     )
                 }
             }
-        }
-        row.error?.let { reason ->
-            Text(
-                text = stringResource(R.string.plotter_expression_error, reason),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(start = 24.dp, bottom = 4.dp)
-            )
         }
     }
 }
@@ -606,22 +757,88 @@ private fun CurveRowEditor(
  * 存的是 [PlotCurve] 而不是求值器：极坐标要按 θ 采样、隐函数要按网格求
  * 等值线，只有知道「是哪一种曲线」才能选对采样方式。
  */
-private data class CurveRow(
+internal data class CurveRow(
     val text: String,
     val curve: PlotCurve?,
     val error: String?
 )
 
 /** 空表达式不算错（用户刚点「再加一条」）；写错的才报，且报原文原因。 */
-private fun curveRowOf(text: String): CurveRow {
+internal fun curveRowOf(text: String, context: android.content.Context): CurveRow {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return CurveRow(text, null, null)
     return try {
         CurveRow(text, PlotCurve.parse(trimmed), null)
     } catch (error: IllegalArgumentException) {
-        CurveRow(text, null, error.message)
+        CurveRow(
+            text,
+            null,
+            context.getString(R.string.plotter_expression_error, expressionErrorMessage(context, error))
+        )
     }
 }
+
+internal enum class ExpressionErrorKind {
+    LENGTH,
+    CONTROL_CHARACTER,
+    DEPTH,
+    EMPTY_RHS,
+    EMPTY_LHS,
+    PARENS,
+    UNKNOWN_NAME,
+    UNSUPPORTED_FUNCTION,
+    TWO_ARGUMENT,
+    ONE_ARGUMENT,
+    POLAR_VARIABLE,
+    INCOMPLETE,
+    NUMBER,
+    SYMBOL,
+    GENERIC
+}
+
+@StringRes
+internal fun expressionErrorResource(error: IllegalArgumentException): Int = when (expressionErrorKind(error)) {
+    ExpressionErrorKind.LENGTH -> R.string.plotter_error_too_long
+    ExpressionErrorKind.CONTROL_CHARACTER -> R.string.plotter_error_control_character
+    ExpressionErrorKind.DEPTH -> R.string.plotter_error_nesting
+    ExpressionErrorKind.EMPTY_RHS -> R.string.plotter_error_empty_rhs
+    ExpressionErrorKind.EMPTY_LHS -> R.string.plotter_error_empty_lhs
+    ExpressionErrorKind.PARENS -> R.string.plotter_error_parentheses
+    ExpressionErrorKind.UNKNOWN_NAME -> R.string.plotter_error_unknown_name
+    ExpressionErrorKind.UNSUPPORTED_FUNCTION -> R.string.plotter_error_unsupported_function
+    ExpressionErrorKind.TWO_ARGUMENT -> R.string.plotter_error_two_arguments
+    ExpressionErrorKind.ONE_ARGUMENT -> R.string.plotter_error_one_argument
+    ExpressionErrorKind.POLAR_VARIABLE -> R.string.plotter_error_polar_variable
+    ExpressionErrorKind.INCOMPLETE -> R.string.plotter_error_incomplete
+    ExpressionErrorKind.NUMBER -> R.string.plotter_error_number
+    ExpressionErrorKind.SYMBOL -> R.string.plotter_error_symbol
+    ExpressionErrorKind.GENERIC -> R.string.plotter_error_generic
+}
+
+internal fun expressionErrorMessage(context: android.content.Context, error: IllegalArgumentException): String =
+    context.getString(expressionErrorResource(error))
+
+internal fun expressionErrorKind(error: IllegalArgumentException): ExpressionErrorKind = when {
+    error.message?.contains("太长了") == true -> ExpressionErrorKind.LENGTH
+    error.message?.contains("控制字符") == true -> ExpressionErrorKind.CONTROL_CHARACTER
+    error.message?.contains("等号右边是空的") == true -> ExpressionErrorKind.EMPTY_RHS
+    error.message?.contains("等号左边是空的") == true -> ExpressionErrorKind.EMPTY_LHS
+    error.message?.contains("括号没有配对") == true -> ExpressionErrorKind.PARENS
+    error.message?.contains("嵌套太深") == true -> ExpressionErrorKind.DEPTH
+    error.message?.contains("不认识的名称") == true -> ExpressionErrorKind.UNKNOWN_NAME
+    error.message?.contains("暂不支持函数") == true -> ExpressionErrorKind.UNSUPPORTED_FUNCTION
+    error.message?.contains("需要两个参数") == true -> ExpressionErrorKind.TWO_ARGUMENT
+    error.message?.contains("只接受一个参数") == true -> ExpressionErrorKind.ONE_ARGUMENT
+    error.message?.contains("极坐标的 r") == true -> ExpressionErrorKind.POLAR_VARIABLE
+    error.message?.contains("表达式在这里就结束了") == true -> ExpressionErrorKind.INCOMPLETE
+    error.message?.contains("不是一个数") == true -> ExpressionErrorKind.NUMBER
+    error.message?.contains("看不懂") == true -> ExpressionErrorKind.SYMBOL
+    else -> ExpressionErrorKind.GENERIC
+}
+
+internal const val PLOT_CONTENT_INSET_DP = 2.5f
+
+internal fun plotContentInset(): Dp = PLOT_CONTENT_INSET_DP.dp
 
 /**
  * 画布上极坐标的 θ 上界：`max(2π, 视口 x 跨度)`。

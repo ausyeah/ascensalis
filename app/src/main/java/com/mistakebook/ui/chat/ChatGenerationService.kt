@@ -128,7 +128,25 @@ class ChatGenerationService : Service() {
         // 生成继续跑完白烧 token（v0.0.66 修复）。
         val myGeneration = stopGeneration.get()
         job = scope.launch {
-            runGeneration(sessionId, questionId.takeIf { it >= 0 }, modelOverride, libraryPaths)
+            try {
+                runGeneration(sessionId, questionId.takeIf { it >= 0 }, modelOverride, libraryPaths)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                ChatGenerationBus.publish(
+                    ChatGenerationBus.Snapshot(
+                        assistantId = 0L,
+                        finished = true,
+                        failed = true,
+                        errorText = error.message?.takeIf { it.isNotBlank() }
+                            ?: "生成过程出现异常",
+                        sessionId = sessionId
+                    )
+                )
+                clearRunningSlot(sessionId)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
         if (stopGeneration.get() != myGeneration) {
             job?.cancel()
@@ -195,7 +213,7 @@ class ChatGenerationService : Service() {
             sessionId = sessionId,
             questionId = questionId,
             supportsVision = profile.supportsVision,
-            visionToolAvailable = container.settingsStore.snapshotNow().visionConfigured,
+            visionToolAvailable = container.settingsStore.snapshotNow().llmConfigured,
             ocrToolAvailable = container.settingsStore.snapshotNow().ocrConfigured,
             // @资料库 文件原文：读盘在这里（服务跑在 IO 线程），拼进 system。
             // 不落库、不进用户气泡（v0.0.57 修复「发 docx 文字倒进气泡」）。
@@ -232,11 +250,11 @@ class ChatGenerationService : Service() {
         // 又都被这个标志跳过了，模型只能回一句「我没有看图的工具」。
         //
         // 现在两条降级路径**只要有配置就一直挂上**（用户要求的「两种」：
-        // 配好的识图模型 / 配好的 MinerU OCR）。担心多烧额度的顾虑交给工具
+        // 可读图的当前大模型 / 配好的 MinerU OCR）。担心多烧额度的顾虑交给工具
         // 描述去约束：明确写「只有当图片读不到时才调用，能直接看到就不要调」。
         // 模型对这类指令的遵循度远高于「宁可不用工具」的隐式期望。
         val mediaTools = MediaTools.all(
-            visionConfigured = settings.visionConfigured,
+            visionConfigured = settings.llmConfigured,
             imageConfigured = settings.imageConfigured,
             mineruConfigured = settings.mineruConfigured
         )
@@ -605,21 +623,17 @@ class ChatGenerationService : Service() {
                             result
                         }
 
-                        // 资料库检索（v0.0.120）：走与资料库页同一套
-                        // RRF 混合检索，只回最相关的几段，避免模型整份读。
+                        // 资料库检索：与资料库页共用本地关键词检索。
                         com.mistakebook.data.library.LibraryTools.SEARCH -> {
                             val query = com.mistakebook.data.library.LibraryTools
                                 .parseSearchQuery(call.arguments)
                             if (query == null) {
                                 "检索未执行：参数缺少 query 字段，请修正后重试。"
                             } else {
-                                val config = runCatching {
-                                    container.settingsStore.embeddingConfigNow()
-                                }.getOrDefault(com.mistakebook.net.llm.EmbeddingConfig())
-                                val hits = container.libraryIndexer.search(
+                                val hits = com.mistakebook.data.library.LibrarySearch.search(
+                                    root = com.mistakebook.data.library.LibraryStore
+                                        .ensureDir(container.files.rootDir),
                                     query = query,
-                                    config = config,
-                                    profile = profile,
                                     topK = 6
                                 )
                                 com.mistakebook.data.library.LibraryTools.formatHits(query, hits)
@@ -823,6 +837,7 @@ class ChatGenerationService : Service() {
                         promptTokens = promptTokens,
                         truncated = wasTruncated,
                         failed = status == MessageStatus.FAILED,
+                        canceled = status == MessageStatus.CANCELED,
                         errorText = errorText,
                         sessionId = sessionId
                     )
@@ -865,6 +880,7 @@ class ChatGenerationService : Service() {
                     content = content,
                     finished = true,
                     failed = status == MessageStatus.FAILED,
+                    canceled = status == MessageStatus.CANCELED,
                     errorText = errorText,
                     sessionId = sessionId
                 )
@@ -872,6 +888,7 @@ class ChatGenerationService : Service() {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+        clearRunningSlot(sessionId)
     }
 
     // ------------------------------------------------------------ 通知
@@ -1025,7 +1042,7 @@ class ChatGenerationService : Service() {
     }
 
     /**
-     * 执行 `describe_image`：让**专门的识图模型**读图，把读到的内容回给主模型。
+     * 执行 `describe_image`：让当前多模态大模型读图，把读到的内容回给主模型。
      *
      * 结果只进上下文（role=tool），不直接糊在界面上——这正是用户要的
      * 「作为一种工具存在，而不是在下面显示识别细节」。
@@ -1038,15 +1055,15 @@ class ChatGenerationService : Service() {
         imageFile: File?,
         stage: (String) -> Unit
     ): String {
-        val vision = settings.visionProfile
-            ?: return "识图工具不可用：尚未在设置里指定识图模型（设置 → 大模型 → 识图模型）。"
+        val vision = settings.activeProfile
+            ?: return "看图工具不可用：请先在设置中配置支持多模态的大模型。"
         if (!vision.isConfigured()) {
-            return "识图工具不可用：指定的识图模型配置不完整（地址 / Key / 模型名）。"
+            return "看图工具不可用：当前多模态大模型配置不完整（地址 / Key / 模型名）。"
         }
         if (imageFile == null) {
             return "本次对话没有可读取的图片：用户没有发图，或图片附件已失效。"
         }
-        stage("识图模型正在看图…")
+        stage("当前模型正在看图…")
         val reply = container.llmClient.plainTextWithImage(
             profile = vision,
             systemPrompt = "你是一个识图助手。按用户的要求准确读取图片内容：" +
@@ -1058,7 +1075,7 @@ class ChatGenerationService : Service() {
         )
         return when (reply) {
             is com.mistakebook.net.ApiResult.Success ->
-                reply.data.trim().ifBlank { "识图模型没有返回内容。" }.also { text ->
+                reply.data.trim().ifBlank { "图片识别没有返回内容。" }.also { text ->
                     // 回写附件：这一轮读到的内容下一轮直接可用，
                     // 不用让模型再调一次识图工具。
                     if (text.isNotBlank()) {
@@ -1067,7 +1084,7 @@ class ChatGenerationService : Service() {
                 }
 
             is com.mistakebook.net.ApiResult.Failure ->
-                "识图失败：${reply.error.displayMessage.ifBlank { "请检查识图模型配置" }}"
+                "看图失败：${reply.error.displayMessage.ifBlank { "请检查大模型是否支持图片输入" }}"
         }
     }
 

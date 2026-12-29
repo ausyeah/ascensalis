@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * 采样与断线内核（v0.0.144）的单测。
@@ -151,21 +152,85 @@ class FunctionSamplerTest {
     }
 
     @Test
-    fun `窗口外的点夹到边框而不是丢掉`() {
-        // y 窗口只有 [-1,1]，但曲线在窗口外：点要被夹到上下边框（顶到框沿），
-        // 而不是被丢弃——丢掉的话曲线会在进出窗口处凭空断掉。
+    fun `窗口外的线段裁剪到交点而不是夹成贴边线`() {
         val segments = segmentsOf("x^2", -3.0, 3.0, yMin = -1.0, yMax = 1.0)
         assertEquals(1, segments.size)
-        val ys = segments.first().map { it.y }
-        assertTrue("必须出现贴到上边框的点", ys.any { it <= 0.0 + 1e-6 })
+        val points = segments.first()
+        assertTrue("必须保留窗口上方的交点", points.any { it.y <= 1e-6 })
+        assertTrue("进入窗口处要保留交点而不是凭空断线", points.first().y <= 1e-6)
+        assertTrue("离开窗口处要保留交点", points.last().y <= 1e-6)
+        assertEquals("横向范围应裁剪到 x=-1", 200.0, points.first().x, 0.01)
+        assertEquals("横向范围应裁剪到 x=1", 400.0, points.last().x, 0.01)
+        assertTrue(
+            "不能把窗口外的采样点夹成一条贴边框长线",
+            points.count { it.y <= 1e-6 } <= 2
+        )
     }
 
     @Test
-    fun `亚像素级重复点被丢掉（但两端保留）`() {
-        // 常数函数在像素上是一条水平线：中间几百个点全重合，只该留下首尾两个
+    fun `高屏视口里的斜线不会在底部生成色带`() {
+        listOf("x", "-x").forEach { expression ->
+            val segments = segmentsOf(
+                expression, -10.0, 10.0, -20.0 / 3.0, 20.0 / 3.0,
+                widthPx = 360.0, heightPx = 600.0
+            )
+            assertEquals("$expression 在窗口内应连成一段", 1, segments.size)
+            val points = segments.first()
+            assertTrue("$expression 应有可见曲线", points.size >= 2)
+            assertTrue("$expression 不应贴住底边", points.count { it.y >= 600.0 - 1e-6 } <= 1)
+            assertTrue("$expression 不应贴住顶边", points.count { it.y <= 1e-6 } <= 1)
+            points.forEach { point ->
+                assertTrue(point.x in 0.0..600.0 && point.y in 0.0..600.0)
+            }
+        }
+    }
+
+    @Test
+    fun `持续位于窗口外的函数不产生任何线段`() {
+        assertTrue(segmentsOf("x+100", -10.0, 10.0, -5.0, 5.0).isEmpty())
+        assertTrue(segmentsOf("x-100", -10.0, 10.0, -5.0, 5.0).isEmpty())
+    }
+
+    @Test
+    fun `离开窗口后再次进入不会跨不可见区间接线`() {
+        val segments = segmentsOf("x^2", -2.0, 2.0, yMin = 2.0, yMax = 3.0)
+        assertEquals("窗口内外交替时应分成左右两段", 2, segments.size)
+        assertTrue("左支不能越过定义域中点", segments[0].all { it.x <= 300.0 })
+        assertTrue("右支不能越过定义域中点", segments[1].all { it.x >= 300.0 })
+    }
+
+    @Test
+    fun `常见函数的有效范围都有可见采样点`() {
+        listOf(
+            "sin(x)", "cos(x)", "tan(x)", "abs(x-1)", "log(x)",
+            "sqrt(x)", "2^x", "(x^2-1)/(x-1)"
+        ).forEach { expression ->
+            val segments = segmentsOf(expression, -3.0, 3.0, -3.0, 3.0)
+            assertTrue("$expression 应有可见曲线", segments.isNotEmpty())
+            segments.forEach { segment ->
+                assertTrue("$expression 不应产生贴边色带", segment.count {
+                    it.y <= 1e-6 || it.y >= 380.0 - 1e-6
+                } <= 2)
+            }
+        }
+    }
+
+    @Test
+    fun `常数函数保留完整水平线与左右端点`() {
         val segments = segmentsOf("3", -10.0, 10.0, yMin = -5.0, yMax = 5.0)
         assertEquals(1, segments.size)
-        assertEquals("重合点要被去掉", 2, segments.first().size)
+        val points = segments.first()
+        assertTrue("水平线至少要有两个端点", points.size >= 2)
+        assertEquals("左端点不能丢", 0.0, points.first().x, 1e-6)
+        assertEquals("右端点不能丢", 600.0, points.last().x, 1e-6)
+        assertEquals("常数函数应保持同一高度", 76.0, points.first().y, 1e-6)
+        points.forEach { point ->
+            assertTrue("常数曲线不应上下漂移", abs(point.y - 76.0) < 1e-6)
+            assertTrue(point.x.isFinite() && point.y.isFinite())
+        }
+        points.zipWithNext { start, end ->
+            assertTrue("采样点必须从左向右", end.x > start.x)
+        }
     }
 
     @Test

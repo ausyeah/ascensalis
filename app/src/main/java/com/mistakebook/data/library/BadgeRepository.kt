@@ -132,11 +132,9 @@ class BadgeRepository(private val container: AppContainer) {
         } catch (_: Throwable) {
             0
         }
-        val libraryDocs = try {
-            container.database.libraryChunkDao().countDocs()
-        } catch (_: Throwable) {
-            0
-        }
+        val libraryDocs = runCatching {
+            LibraryStore.list(LibraryStore.ensureDir(container.files.rootDir)).size
+        }.getOrDefault(0)
 
         // 收藏型成就（徽章新秀 / 全图鉴）按「评估时点」的解锁数判定：
         // 本轮新解锁的下一轮才计入，见 BadgeStats.unlockedBadges 注释。

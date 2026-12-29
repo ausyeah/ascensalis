@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MenuAnchorType
@@ -34,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mistakebook.R
 import com.mistakebook.data.local.entities.Subject
+import com.mistakebook.ui.theme.LocalAppSpacing
 
 /**
  * 编辑页共享的录入组件。
@@ -51,6 +53,7 @@ internal fun SubjectDropdown(
     onSelect: (Long?) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val spacing = LocalAppSpacing.current
     val label = subjects.firstOrNull { it.id == selectedId }?.name ?: "未分类"
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         OutlinedTextField(
@@ -60,6 +63,7 @@ internal fun SubjectDropdown(
             label = { Text(stringResource(R.string.edit_subject)) },
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = spacing.control)
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -84,6 +88,7 @@ internal fun KnowledgePointEditor(
     onRemove: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
+    val spacing = LocalAppSpacing.current
     Column {
         OutlinedTextField(
             value = input,
@@ -96,12 +101,16 @@ internal fun KnowledgePointEditor(
                     input = ""
                 }
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = spacing.control)
         )
         if (points.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(spacing.sm))
             // LazyRow：知识点多时横向滚动，不把编辑区撑爆
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
                 items(points) { point ->
                     InputChip(
                         selected = false,

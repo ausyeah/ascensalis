@@ -1,14 +1,11 @@
 package com.mistakebook.data.library
 
-import com.mistakebook.math.VectorMath
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 资料库分块（v0.0.113）：向量检索的第一步，切坏了后面全白搭——
- * 块太大嵌出来「什么都沾一点」，块太小上下文不够。
+ * 资料库分块：本地关键词检索的第一步，切坏后会缺少连续上下文。
  */
 class LibraryChunkerTest {
 
@@ -49,19 +46,4 @@ class LibraryChunkerTest {
         assertTrue(LibraryChunker.chunk("空.md", "  \n\n  ").isEmpty())
     }
 
-    @Test
-    fun `内容哈希只看内容`() {
-        assertEquals(
-            LibraryChunker.contentHash("同一段内容"),
-            LibraryChunker.contentHash("同一段内容")
-        )
-        assertFalse(
-            LibraryChunker.contentHash("同一段内容") == LibraryChunker.contentHash("同一段内容。")
-        )
-        // 稳定：同一输入重算多次结果一致（增量索引用它做判据）
-        assertEquals(
-            LibraryChunker.contentHash("稳定"),
-            LibraryChunker.contentHash("稳定")
-        )
-    }
 }

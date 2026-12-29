@@ -12,15 +12,13 @@ import java.io.FileOutputStream
 /**
  * PDF → 页图的共享栅格化（v0.0.131）。
  *
- * 原来是 [PdfImporter] 的私有实现；资料库索引的扫描件兜底（v0.0.131）
- * 同样要把 PDF 变成页图喂给识别渠道，同一件事两处用就提出来。
+ * 原来是 [PdfImporter] 的私有实现；保留为拍题 PDF 导入的共享页渲染实现。
  *
  * 长边封顶 [MAX_RASTER_EDGE]、放大上限 [MAX_SCALE]（约等于 150 DPI）：
  * 拍题题面的常用精度，文字清晰又不至于把图撑得过大；OOM 时降到
  * RGB_565 再试一次——低端机全卷渲染最容易在这里炸。
  *
- * 输出文件由 [newPageFile] 提供：拍题链路走 CaptureFiles 的页图命名，
- * 资料库兜底走 cache 临时目录，互不污染。
+ * 输出文件由 [newPageFile] 提供，统一走 CaptureFiles 的页图命名。
  */
 object PdfPageRenderer {
 

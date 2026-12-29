@@ -59,7 +59,7 @@ class PdfImporter(
         }
     }
 
-    /** 逐页栅格化成 150 DPI 的 JPEG（渲染实现在 [PdfPageRenderer]，拍题与资料库兜底共用）。 */
+    /** 逐页栅格化成 150 DPI 的 JPEG（渲染实现在 [PdfPageRenderer]）。 */
     private suspend fun renderPages(pdfFile: File, wanted: List<Int>): List<File> =
         PdfPageRenderer.render(pdfFile, wanted) { files.newPdfPageFile() }
 }

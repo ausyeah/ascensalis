@@ -1,13 +1,11 @@
 package com.mistakebook.data.library
 
-import java.security.MessageDigest
-
 /**
- * 资料库文档分块（v0.0.113，向量检索用）。
+ * 资料库文档分块（本地关键词检索用）。
  *
  * ## 为什么是「段落打包 + 硬切」而不是固定滑窗
  * 资料是中文学习笔记：段落（空行分隔）就是天然的语义边界，沿着它切，
- * 每块都是完整的一段话，嵌出来的向量才「一句话一个意思」。
+     * 每块都是完整的一段话，检索时更容易带出连续上下文。
  * 超过 [MAX_CHUNK_CHARS] 的段落（整章没换行的场景）再按字数硬切，
  * 带 [OVERLAP_CHARS] 重叠——硬切边界上的句子在相邻两块里都完整出现，
  * 检索时哪边命中都能带出上下文。
@@ -88,14 +86,4 @@ object LibraryChunker {
         }
     }
 
-    /**
-     * 块内容指纹（SHA-256 前 16 个 hex 字符）：增量索引的增量判据。
-     * 内容没变就不重新 embed——同一份资料反复「建立索引」只对新增/修改
-     * 的块发请求，已算过的向量直接复用。
-     */
-    fun contentHash(text: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(text.toByteArray(Charsets.UTF_8))
-        return digest.take(8).joinToString("") { "%02x".format(it) }
-    }
 }

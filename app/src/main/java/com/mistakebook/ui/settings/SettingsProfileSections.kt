@@ -99,9 +99,7 @@ import com.mistakebook.data.prefs.MAX_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.MIN_DAILY_NEW_LIMIT
 import com.mistakebook.data.prefs.LlmProfile
 import com.mistakebook.data.chat.ChatSearchProvider
-import com.mistakebook.data.prefs.NetworkMode
 import com.mistakebook.data.prefs.ReasoningEffort
-import com.mistakebook.data.prefs.RecognitionMode
 import com.mistakebook.data.prefs.ThemeMode
 import com.mistakebook.data.prefs.UsageSnapshot
 import com.mistakebook.data.prefs.formatCount
@@ -227,17 +225,12 @@ internal fun ProfileRow(
         mutableStateOf(profile.modelKeyChain)
     }
 
-    // 这个模型能不能直接看图。不识图的模型在对话里收到图片时，
-    // 应用会先调 MinerU 把图里的字识别出来，再把文字喂给模型。
-    var supportsVision by remember(profile.id) { mutableStateOf(profile.supportsVision) }
-
     // 当前输入拼成的草稿。保存 / 拉列表 / 测试都用它，保证三者看到的是同一份值
     fun draft(): LlmProfile = profile.copy(
         name = name,
         baseUrl = baseUrl,
         apiKey = apiKey,
         model = model,
-        supportsVision = supportsVision,
         models = checkedModels,
         extraKeys = extraKeys,
         modelKeys = modelKeys,
@@ -515,34 +508,6 @@ internal fun ProfileRow(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_supports_vision),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = stringResource(
-                                if (supportsVision) R.string.settings_supports_vision_on
-                                else R.string.settings_supports_vision_off
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = supportsVision,
-                        onCheckedChange = {
-                            supportsVision = it
-                            onDraftChanged()
-                        }
-                    )
-                }
-
                 Spacer(Modifier.height(10.dp))
                 // 两个按钮等宽平分。原先是三个按钮挤在一行，
                 // 「可用模型」被挤成两行竖排（用户反馈：UI 有问题）。
@@ -601,15 +566,7 @@ internal fun ProfileRow(
 }
 
 
-/**
- * OCR 配置（v0.0.78：MinerU 配置 → 通用 OCR 配置）。
- *
- * 用户诉求：「把 MinerU 配置改成 OCR 配置吧，需要自己填写相关配置，
- * 希望能够适配这个 MinerU 和 DeepSeekOCR」。
- *
- * 顶部选供应商，下面只显示所选供应商的字段——两套都摊开会让这一屏
- * 变得不可读，而用户同一时间只会用一个。
- */
+/** OCR 只保留 MinerU；旧供应商配置在读取时被忽略。 */
 @Composable
 internal fun MineruKeySection(
     state: SettingsUiState,
@@ -641,24 +598,6 @@ internal fun MineruKeySection(
                 testOk = state.ocrOk(profile.id)
             )
             Spacer(Modifier.height(8.dp))
-        }
-
-        OutlinedButton(
-            onClick = {
-                val newProfile = com.mistakebook.data.prefs.OcrProfile(
-                    name = "自定义 OCR",
-                    type = com.mistakebook.data.prefs.OcrType.OPENAI_VISION,
-                    baseUrl = "",
-                    model = ""
-                )
-                viewModel.addOcrProfile(newProfile)
-                expandedProfileId = newProfile.id
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.settings_ocr_add_provider))
         }
 
         if (!snapshot.ocrConfigured) {
@@ -698,14 +637,10 @@ internal fun OcrProfileCard(
     testOk: Boolean
 ) {
     var draftName by remember(profile.id) { mutableStateOf(profile.name) }
-    var draftType by remember(profile.id) { mutableStateOf(profile.type) }
-    var draftBaseUrl by remember(profile.id) { mutableStateOf(profile.baseUrl) }
     var draftApiKey by remember(profile.id) { mutableStateOf(profile.apiKey) }
-    var draftModel by remember(profile.id) { mutableStateOf(profile.model) }
     var draftNote by remember(profile.id) { mutableStateOf(profile.note) }
 
-    val isBuiltin = profile.id == com.mistakebook.data.prefs.OcrProfile.DEFAULT_MINERU_ID ||
-        profile.id == com.mistakebook.data.prefs.OcrProfile.DEFAULT_DEEPSEEK_ID
+    val isBuiltin = profile.id == com.mistakebook.data.prefs.OcrProfile.DEFAULT_MINERU_ID
 
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -757,79 +692,32 @@ internal fun OcrProfileCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Spacer(Modifier.height(10.dp))
 
-                if (draftType == com.mistakebook.data.prefs.OcrType.MINERU) {
-                    OutlinedTextField(
-                        value = draftName,
-                        onValueChange = { draftName = it },
-                        label = { Text(stringResource(R.string.settings_ocr_channel_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    PasswordField(
-                        label = "MinerU API Key",
-                        value = draftApiKey,
-                        onValueChange = { draftApiKey = it }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = draftNote,
-                        onValueChange = { draftNote = it },
-                        label = { Text(stringResource(R.string.settings_ocr_note_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = draftName,
-                        onValueChange = { draftName = it },
-                        label = { Text(stringResource(R.string.settings_ocr_channel_name)) },
-                        placeholder = { Text(stringResource(R.string.settings_ocr_name_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = draftBaseUrl,
-                        onValueChange = { draftBaseUrl = it },
-                        label = { Text("Base URL") },
-                        placeholder = { Text("https://api.openai.com/v1") },
-                        singleLine = true,
-                        supportingText = { Text(stringResource(R.string.settings_ocr_url_support)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    PasswordField(
-                        label = "API Key",
-                        value = draftApiKey,
-                        onValueChange = { draftApiKey = it }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = draftModel,
-                        onValueChange = { draftModel = it },
-                        label = { Text(stringResource(R.string.settings_ocr_model_label)) },
-                        placeholder = { Text(stringResource(R.string.settings_ocr_model_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = draftNote,
-                        onValueChange = { draftNote = it },
-                        label = { Text(stringResource(R.string.settings_ocr_note_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    label = { Text(stringResource(R.string.settings_ocr_channel_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                PasswordField(
+                    label = "MinerU API Key",
+                    value = draftApiKey,
+                    onValueChange = { draftApiKey = it }
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = draftNote,
+                    onValueChange = { draftNote = it },
+                    label = { Text(stringResource(R.string.settings_ocr_note_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(Modifier.height(12.dp))
 
                 val currentDraft = profile.copy(
                     name = draftName,
-                    type = draftType,
-                    baseUrl = draftBaseUrl,
                     apiKey = draftApiKey,
-                    model = draftModel,
                     note = draftNote
                 )
 
@@ -868,148 +756,6 @@ internal fun OcrProfileCard(
         }
     }
 }
-
-
-/**
- * 识别方式：仅 MinerU / 识图模型 / 当前模型 / 自动（自动回落链）。
- *
- * 放在 MinerU 配置之后、大模型配置之前——这里是两条路的「路口」，
- * 两条路各自的配置刚展示完，用户在这里决定拍照后走哪条。
- *
- * 四个选项（v0.0.49 补齐「识图模型」与「当前模型」两个）：
- * - 仅 MinerU：只用 MinerU 解析。
- * - 识图模型：只用**用户单独配置的识图模型**看原图（主对话模型识不识图都行）。
- * - 当前模型：用**当前会话/默认的大模型**看原图。
- * - 自动：按「MinerU → 当前模型 → 识图模型」的顺序回落，任一环节失败不中断。
- */
-@Composable
-internal fun RecognitionModeSection(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel
-) {
-    val snapshot = state.snapshot
-    val mode = snapshot.recognitionMode
-    val profile = state.activeProfile
-    // 大模型这条路通不通：没配任何模型，或当前模型不能识图，都算不通。
-    val llmPathBlocked = profile == null || !profile.supportsVision
-    val visionReady = snapshot.visionConfigured
-    SettingsGroup(title = stringResource(R.string.settings_recognition_title)) {
-        Text(
-            text = stringResource(R.string.settings_recognition_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        // 四个选项分两行放：一行四个会挤到标签只剩半个字。
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = mode == RecognitionMode.MINERU,
-                    onClick = { viewModel.setRecognitionMode(RecognitionMode.MINERU) },
-                    label = { Text(stringResource(R.string.settings_recognition_mineru)) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = mode == RecognitionMode.VISION,
-                    onClick = { viewModel.setRecognitionMode(RecognitionMode.VISION) },
-                    label = { Text(stringResource(R.string.settings_recognition_vision)) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = mode == RecognitionMode.CURRENT,
-                    onClick = { viewModel.setRecognitionMode(RecognitionMode.CURRENT) },
-                    label = { Text(stringResource(R.string.settings_recognition_llm)) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = mode == RecognitionMode.AUTO,
-                    onClick = { viewModel.setRecognitionMode(RecognitionMode.AUTO) },
-                    label = { Text(stringResource(R.string.settings_recognition_auto)) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = when (mode) {
-                RecognitionMode.MINERU ->
-                    stringResource(R.string.settings_recognition_hint_mineru)
-                RecognitionMode.VISION ->
-                    stringResource(R.string.settings_recognition_hint_vision)
-                RecognitionMode.CURRENT ->
-                    stringResource(R.string.settings_recognition_hint_llm)
-                RecognitionMode.AUTO ->
-                    stringResource(R.string.settings_recognition_hint_auto)
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        // 「当前模型」这条路必须醒目警告：它不通时整条识别直接失败。
-        if (mode == RecognitionMode.CURRENT && llmPathBlocked) {
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.settings_recognition_warn_llm),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
-        }
-        // 「识图模型」没配时也要提示——否则用户选了才发现这条路是空的。
-        if (mode == RecognitionMode.VISION && !visionReady) {
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.settings_recognition_warn_vision),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
-        }
-    }
-}
-
-
 @Composable
 internal fun LlmProfilesSection(
     state: SettingsUiState,
@@ -1070,15 +816,6 @@ internal fun LlmProfilesSection(
             Spacer(Modifier.height(8.dp))
             FirstRunHint(R.string.settings_hint_llm_key)
         }
-
-        // 识图模型已独立成下方的一个分区：那里的地址 / Key / 模型名
-        // 全部由用户自由填写，不再受「已有对话配置」限制。
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.settings_vision_profile_moved),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
     pendingDeleteId?.let { id ->
         ConfirmDialog(
@@ -1329,204 +1066,6 @@ internal fun ImageProfileRow(
                                     apiKey = apiKey.trim(),
                                     model = model.trim(),
                                     requestBodyTemplate = template
-                                )
-                            )
-                            collapse()
-                        },
-                        enabled = name.isNotBlank() || baseUrl.isNotBlank() ||
-                            apiKey.isNotBlank() || model.isNotBlank()
-                    ) {
-                        Text(stringResource(R.string.settings_save))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = onDelete) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_image_profile_delete),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-    }
-}
-
-
-/**
- * 识图模型（多套，可切换）：**每一个字段都由用户自己填**。
- *
- * 与「大模型配置」分开是刻意的：用户要的是「我想用哪个模型识图就填哪个」，
- * 从已有对话配置里挑一套等于被供应商绑死——识图模型常常是另一家
- * （对话用 DeepSeek、识图用通义千问 VL 这类组合很常见）。
- */
-@Composable
-internal fun VisionProfilesSection(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel
-) {
-    var forceExpandId by remember { mutableStateOf<String?>(null) }
-    // 同上：识图模型之间互斥展开
-    var expandedVisionId by remember { mutableStateOf<String?>(null) }
-    // 删除二次确认（同大模型配置）
-    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
-    var pendingDeleteName by remember { mutableStateOf("") }
-    SettingsGroup(title = stringResource(R.string.settings_vision_profiles)) {
-        Text(
-            text = stringResource(R.string.settings_vision_profiles_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        state.snapshot.visionProfiles.forEach { profile ->
-            VisionProfileRow(
-                profile = profile,
-                selected = profile.id == state.snapshot.activeVisionProfileId,
-                forceExpanded = forceExpandId == profile.id,
-                expanded = expandedVisionId == profile.id,
-                onToggleExpand = {
-                    expandedVisionId =
-                        if (expandedVisionId == profile.id) null else profile.id
-                },
-                onCollapsed = { expandedVisionId = null },
-                onSelect = { viewModel.selectVisionProfile(profile.id) },
-                onDelete = { pendingDeleteId = profile.id; pendingDeleteName = profile.name },
-                onSave = { draft -> viewModel.saveVisionProfile(draft) }
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-        OutlinedButton(
-            onClick = {
-                val fresh = LlmProfile()
-                forceExpandId = fresh.id
-                expandedVisionId = fresh.id
-                viewModel.addVisionProfile(fresh)
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Text(stringResource(R.string.settings_add_vision_profile))
-        }
-        if (!state.snapshot.visionConfigured) {
-            Spacer(Modifier.height(8.dp))
-            FirstRunHint(R.string.settings_hint_vision_key)
-        }
-    }
-    pendingDeleteId?.let { id ->
-        ConfirmDialog(
-            title = stringResource(R.string.settings_delete_profile_title),
-            text = stringResource(R.string.settings_delete_profile_body, pendingDeleteName),
-            confirmText = stringResource(R.string.action_confirm),
-            dismissText = stringResource(R.string.action_cancel),
-            onConfirm = { viewModel.deleteVisionProfile(id); pendingDeleteId = null },
-            onDismiss = { pendingDeleteId = null }
-        )
-    }
-}
-
-
-/** 一张识图模型卡片：Radio 管激活，展开后是四个字段 + 保存 / 删除。 */
-@Composable
-internal fun VisionProfileRow(
-    profile: LlmProfile,
-    selected: Boolean,
-    forceExpanded: Boolean,
-    onSelect: () -> Unit,
-    onDelete: () -> Unit,
-    onSave: (LlmProfile) -> Unit,
-    /** 受控展开态（见 [ProfileRow] 的同名参数）：null = 卡片自己管。 */
-    expanded: Boolean? = null,
-    onToggleExpand: (() -> Unit)? = null,
-    onCollapsed: (() -> Unit)? = null
-) {
-    var localExpanded by remember(profile.id) { mutableStateOf(selected || forceExpanded) }
-    val isExpanded = expanded ?: localExpanded
-    val toggleExpand: () -> Unit = {
-        if (onToggleExpand != null) onToggleExpand() else localExpanded = !localExpanded
-    }
-    val collapse: () -> Unit = {
-        if (onCollapsed != null) onCollapsed() else localExpanded = false
-    }
-    var name by remember(profile.id) { mutableStateOf(profile.name) }
-    var baseUrl by remember(profile.id) { mutableStateOf(profile.baseUrl) }
-    var apiKey by remember(profile.id) { mutableStateOf(profile.apiKey) }
-    var model by remember(profile.id) { mutableStateOf(profile.model) }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { toggleExpand() }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(selected = selected, onClick = onSelect)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = profile.displayName(), style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    // 模型名是最关键的一行：用户就是要确认「识图用的是哪个模型」
-                    text = profile.model.ifBlank { "未填写模型名" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (isExpanded) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.settings_image_profile_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text(stringResource(R.string.settings_base_url)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                PasswordField(
-                    label = stringResource(R.string.settings_api_key),
-                    value = apiKey,
-                    onValueChange = { apiKey = it }
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text(stringResource(R.string.settings_vision_profile_model)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = stringResource(R.string.settings_vision_profile_model_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Row {
-                    Button(
-                        onClick = {
-                            onSave(
-                                profile.copy(
-                                    name = name.trim(),
-                                    baseUrl = baseUrl.trim(),
-                                    apiKey = apiKey.trim(),
-                                    model = model.trim()
                                 )
                             )
                             collapse()

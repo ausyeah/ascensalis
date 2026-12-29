@@ -37,7 +37,7 @@ object LibraryTools {
     const val LIST = "library_list"
     const val READ = "library_read"
 
-    /** 语义 + 关键词混合检索（v0.0.120）。 */
+    /** 本地关键词检索。 */
     const val SEARCH = "library_search"
 
     /** 下发给模型的三个只读工具。 */
@@ -91,10 +91,10 @@ object LibraryTools {
     private fun searchTool(): LlmTool = LlmTool(
         function = ToolFunction(
             name = SEARCH,
-            description = "在资料库里做混合检索（语义相似 + 关键词命中），返回最相关的几段正文。" +
+            description = "在资料库里做本地关键词检索，返回包含连续检索词的最相关的几段正文。" +
                 "只要用户的问题可能落在资料库的内容里，就先调用本工具定位段落，" +
                 "不要用 library_list + library_read 把整份文件读进上下文。" +
-                "资料库没有建立索引时会返回提示，无需重试。",
+                "只匹配连续关键词；没有命中时可以换用资料中的原词或缩小范围。",
             parameters = buildJsonObject {
                 put("type", "object")
                 put(
@@ -104,7 +104,7 @@ object LibraryTools {
                             "query",
                             buildJsonObject {
                                 put("type", "string")
-                                put("description", "检索词或一句话问题。写成完整的语义描述比堆关键词更准。")
+                                put("description", "资料中可能连续出现的关键词或短句，不要填写需要语义联想的问题。")
                             }
                         )
                     }
@@ -156,17 +156,16 @@ object LibraryTools {
      * - 只保留前 [MAX_SEARCH_CHARS] 个字符：检索回 6 段、每段几百字，不设上限
      *   就等于把整份资料又塞回去了，白做了检索；
      * - 每段都带文件名与段号：模型转述时能说清「来自哪份资料的哪一段」；
-     * - 空结果给可执行提示而不是「无结果」：多数时候是没建索引，模型据此
-     *   可以提示用户去资料库点「建立索引」，而不是硬说资料里没有。
+     * - 空结果说明匹配方式：只做本地连续关键词匹配，模型可改用资料原词重试。
      */
     fun formatHits(
         query: String,
-        hits: List<LibrarySearchFusion.Hit>,
+        hits: List<LibrarySearch.Hit>,
         maxChars: Int = MAX_SEARCH_CHARS
     ): String {
         if (hits.isEmpty()) {
             return "资料库没有检索到与「$query」相关的内容。" +
-                "可能还没建立索引（资料库页点「建立索引」），也可能资料里确实没有这个话题。"
+                "当前仅做本地连续关键词匹配，请改用资料中的原词或更短的关键词重试。"
         }
         val builder = StringBuilder()
         builder.append("资料库检索「").append(query).append("」命中 ").append(hits.size)

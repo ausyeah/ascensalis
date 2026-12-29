@@ -32,13 +32,14 @@ class SettingsRegroupTest {
         .substringBefore("settings_group_general")
 
     @Test
-    fun `数据卡收拢四类数据入口`() {
+    fun `数据卡收拢数据与记忆库入口`() {
         assertTrue("必须存在独立的「数据」分类卡", screen.contains("R.string.settings_group_data"))
         listOf(
             "settings_group_data_backup",
             "settings_group_archived",
             "settings_group_wordbook_data",
-            "settings_group_pomodoro_data"
+            "settings_group_pomodoro_data",
+            "settings_group_memory"
         ).forEach { res ->
             assertTrue(
                 "数据卡缺分组：$res",
@@ -48,12 +49,11 @@ class SettingsRegroupTest {
     }
 
     @Test
-    fun `通用卡瘦身只剩外观用量网络关于`() {
+    fun `通用卡瘦身只剩外观用量关于且联网搜索归入 AI 卡`() {
         val general = screen.substringAfter("settings_group_general")
         listOf(
             "settings_group_appearance",
             "settings_group_usage",
-            "settings_group_network",
             "settings_group_about"
         ).forEach { res ->
             assertTrue("通用卡缺分组：$res", general.contains("R.string.$res"))
@@ -64,6 +64,12 @@ class SettingsRegroupTest {
                 general.contains("settings_group_wordbook_data") ||
                 general.contains("settings_group_pomodoro_data") ||
                 general.contains("settings_group_archived")
+        )
+        assertFalse("网络代理分组不应再出现在设置页", resources.contains("settings_group_network"))
+        assertTrue(
+            "联网搜索必须归入 AI 与模型分组",
+            screen.substringBefore("settings_group_learning")
+                .contains("R.string.settings_group_websearch")
         )
     }
 
@@ -135,4 +141,6 @@ class SettingsRegroupTest {
             ?: throw IllegalArgumentException("Cannot find file: $path among $candidates")
         return file.readText()
     }
+
+    private val resources = readSource("src/main/res/values/strings.xml")
 }
