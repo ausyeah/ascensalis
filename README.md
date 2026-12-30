@@ -10,10 +10,23 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ausyeah/ascensalis/android.yml?branch=main&label=CI)](https://github.com/ausyeah/ascensalis/actions)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-brightgreen.svg)](https://github.com/ausyeah/ascensalis/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-purple.svg)](https://github.com/ausyeah/ascensalis)
+[![Release](https://img.shields.io/github/v/release/ausyeah/ascensalis?label=release&sort=semver)](https://github.com/ausyeah/ascensalis/releases/latest)
 
 **[下载最新版 APK](https://github.com/ausyeah/ascensalis/releases/latest)** · 直接覆盖安装，不丢数据
 
+[功能详解](#功能详解) · [界面预览](#界面预览) · [首次使用](#怎么用起来) · [开发者文档](#给开发者)
+
 </div>
+
+---
+
+## v0.0.159 更新
+
+- 新增首次启动配置引导：MinerU 为可选项，DeepSeek 默认填入 `https://api.deepseek.com` 与 `deepseek-flash`，补齐必要配置后直接进入主页。
+- 识别统一为自动路径：配置 MinerU 时优先 OCR，未配置时把原图交给当前多模态大模型；只保留 MinerU，不再设置独立识图模型或识别方式。
+- 设置页完成精简与统一样式：记忆库移入“数据”，联网搜索提供官方入口，网络代理不再展示，上下文固定 200k、防循环默认开启。
+- 资料库改为本地连续关键词检索并移除向量化配置；函数画图补强表达式解析、四条曲线、错误提示和“再加一条”布局。
+- 修复 MinerU OCR 完成后的卡死与对话结束后发送/停止按钮残留。
 
 ---
 
@@ -26,7 +39,7 @@
 | **错题本** | 拍张照、选好题目，App 自动认出文字和公式，大模型顺手帮你整理成标准题型；攒着随时翻，**左滑**置顶/归档、**右滑**直接看原题图（点一下全屏放大），勾选几下就能排版成 A4 打印重做 |
 | **AI 对话** | 题目看不懂？直接问。多渠道多 Key 大模型、能发图片和文档、支持联网搜索与生图，回答边想边流出；长对话按 200k 上下文自动压缩、回答打转默认自动掐断，也可以开临时会话随手问 |
 | **记忆** | 让它长期记住你的背景、目标和偏好：一句话交给模型改写成分节文档，每轮对话自动带上 |
-| **资料库** | 把教材、讲义、试卷（md / txt / pdf / docx）存进 App，对话时 @ 它让 AI 参考；用资料中的连续关键词做**本地全文检索**，无需向量化或额外模型 |
+| **资料库** | 把教材、讲义、试卷（md / txt / json / csv / pdf / docx / xlsx）存进 App，对话时 @ 它让 AI 参考；用资料中的连续关键词做**本地全文检索**，无需向量化或额外模型 |
 | **背单词** | 四种考法随机出题（认词、选义、拼写、辨析），答错的自动收进复习队列，跟着记忆曲线安排下次见面 |
 | **番茄钟** | 番茄倒计时与正向计时两种，按「学科 → 任务」两级记录每次专注；时长轮盘自定，到点自动记录 + 桌面通知；今天学多久、这周什么走势、哪科投入最多，图表一看就知道，还能从别的计时软件导入记录 |
 | **复习与周报** | 按遗忘曲线排复习档期，今日该复习哪几道一目了然；AI 还能按薄弱知识点生成复习排期、知识体系思维导图与每周学习周报 |
@@ -124,7 +137,7 @@
 
 ### 资料库与本地检索
 
-- 支持 md / txt / json / csv / docx / pdf；docx 与 pdf 自动抽文字，原文件保留，二进制文件可只读预览提取出的文本
+- 支持 md / txt / json / csv / docx / pdf / xlsx；docx、表格与 pdf 自动抽文字，原文件保留，二进制文件可只读预览提取出的文本
 - 搜索与对话工具共用**本地连续关键词检索**：直接读取资料正文，不联网、不依赖历史索引；结果按命中密度排序
 - 扫描 PDF 与无法提取正文的文件不参与检索，可通过对话附件交给识图或 OCR 读取
 - 对话里 @资料库 引用原文，也可以让模型自己列目录、按需读、检索
@@ -162,11 +175,29 @@
 | **通用** | 主题（跟随系统 / 浅色 / 深色 + 主题色）· 文字与形状（字号 4 档、字体 3 种、圆角 3 档，都带实时预览）· 用量统计（大模型调用与 tokens、OCR 次数与页数，可清零）· 关于与更新（检查更新并下载安装、Star、提 Issue） |
 
 以下功能详解描述当前行为；文末截图仍为历史版本，只用于对照布局演变。
+
 ---
 
-## 截图
+## 界面预览
 
-> 以下均为历史 Android 模拟器截图（v0.0.142），示例内容为虚构数据，不代表当前界面；`library-index.jpg` 也属于旧版界面。当前首次启动引导、设置与函数画图已补 Compose/Paparazzi 自动化回归，但尚未在真机重新拍摄。
+### 当前首次引导与函数输入
+
+> 以下为 v0.0.159 的 Compose/Paparazzi 自动化回归截图。首次引导会在缺少必要配置时出现，函数输入区的“再加一条”始终跟随最后一行。
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/current-setup-light.png" width="320" alt="首次配置引导浅色"><br><sub><b>首次引导</b> · MinerU 可选，DeepSeek 地址与模型已预填</sub></td>
+<td align="center"><img src="docs/screenshots/current-setup-dark.png" width="320" alt="首次配置引导深色"><br><sub><b>深色适配</b> · 与系统主题同步，表单层级和间距一致</sub></td>
+<td align="center"><img src="docs/screenshots/current-function-editor.png" width="320" alt="函数输入区"><br><sub><b>函数画图</b> · 最多四条曲线，“再加一条”位于末项下方</sub></td>
+</tr>
+</table>
+
+### 历史界面
+
+<details>
+<summary>展开查看 v0.0.142 历史截图</summary>
+
+> 以下均为历史 Android 模拟器截图（v0.0.142），示例内容为虚构数据。保留这些截图用于对照布局演变，`library-index.jpg` 属于旧版资料库界面。
 
 ### 错题本：拍照识别 → 题库 → 打印
 
@@ -255,15 +286,17 @@
 </tr>
 </table>
 
+</details>
+
 ---
 
 ## 怎么用起来
 
-1. **下载安装**：[Releases 页面](https://github.com/ausyeah/ascensalis/releases/latest)拿最新 APK，直接装（覆盖安装不丢数据）。
+1. **下载安装**：[Releases 页面](https://github.com/ausyeah/ascensalis/releases/latest)拿最新 APK，直接装（覆盖安装不丢数据）。后续升级可在「设置 → 通用 → 关于与更新」检查并下载安装。
 2. **首次启动按引导完成必要配置**：只需填写可用的多模态大模型 API Key，建议选择支持较长上下文的模型；DeepSeek 默认地址 `https://api.deepseek.com`、默认模型 `deepseek-flash` 均已预填且可修改，可点 [DeepSeek 官方入口](https://platform.deepseek.com/api_keys) 申请。默认上下文为 200k、防循环默认开启，不再进入设置页；补齐后自动进入主页，已有配置不会反复打扰。
    - **大模型**（识别、整理和讲解）：首次引导使用 DeepSeek，后续可改用任何 OpenAI 兼容接口，支持**一个地址下多把 Key 自动换切**，填 Base URL + Key + 模型名；
    - **MinerU OCR**（可选）：在首次引导或「设置 → AI 与识别」中填写，官方 Key 页面为 [MinerU API 管理](https://mineru.net/apiManage)；配置后优先走 OCR，未配置则把原图直接交给多模态大模型；
-   - **联网搜索**（可选）：Tavily 或 DeepSeek 搜索，设置中提供对应官方申请地址与步骤；
+   - **联网搜索**（可选）：支持 Tavily 或 DeepSeek 搜索。可从 [Tavily 控制台](https://app.tavily.com/home) 或 [DeepSeek API Keys](https://platform.deepseek.com/api_keys) 获取对应 Key，设置页也提供申请步骤；
    - **资料库检索**：无需额外配置，直接搜索资料正文中的连续关键词。
 3. **网络自动策略**：按服务与系统网络自动选择出口，不再显示代理或网络模式配置；旧偏好不会被当作强制选项。
 4. **没有网络也能用**：手动录入错题、背单词、番茄钟与资料库本地检索全部可用。
@@ -274,7 +307,7 @@
 
 ## 给开发者
 
-**技术栈**：Kotlin + Jetpack Compose + Room + DataStore；公式渲染用 KaTeX（WebView 光栅化）；大模型走 SSE 流式；发布走 GitHub Actions 签名构建。
+**技术栈**：Kotlin + Jetpack Compose（Material 3）+ Navigation；Room + DataStore + EncryptedSharedPreferences；Retrofit / OkHttp + kotlinx.serialization；CameraX + WorkManager；公式渲染用 KaTeX（WebView 光栅化）；大模型走 SSE 流式；发布走 GitHub Actions 正式签名构建。
 
 **模块地图**：
 
@@ -293,22 +326,25 @@ app/src/main/java/com/mistakebook/
 **本地构建与测试**：
 
 ```bash
-./gradlew assembleDebug        # 构建 Debug 包
-./gradlew testDebugUnitTest    # 跑单元测试（含 JVM 与 Paparazzi 回归）
-./gradlew assembleRelease      # 构建正式签名包（需 local.properties 配好签名信息）
+./gradlew testDebugUnitTest                             # JVM 单元测试
+./gradlew verifyPaparazziDebug                          # Compose/Paparazzi 截图回归
+./gradlew assembleDebug -PprefillKeys=false             # 构建不含真实 Key 的 Debug 包
+./gradlew assembleRelease                               # 正式签名包（需 keystore.properties 配好正式签名）
 ```
 
-**测试说明**：渲染链路有契约测试守着——`MathHtmlContractTest` 会检查公式渲染函数不允许被改成异步形式（历史上这么改出过全量渲染失败的故障，见提交记录里的 `P0 热修复`）；左滑手势、识别流水线的 Key 读取等行为契约也各有专属测试钉着。
+**测试说明**：渲染链路有契约测试守着——`MathHtmlContractTest` 会检查公式渲染函数不允许被改成异步形式（历史上这么改出过全量渲染失败的故障，见提交记录里的 `P0 热修复`）；左滑手势、识别流水线的 Key 读取、MinerU 状态流、对话发送/停止状态和函数输入布局等行为契约也各有专属测试。
 
 **项目文档**（`docs/`）：
 
 | 文档 | 内容 |
 |---|---|
 | [CHANGELOG.md](docs/CHANGELOG.md) | 逐版本更新记录，与 GitHub Releases 同步 |
+| [PRODUCT.md](docs/PRODUCT.md) | 产品定位、功能全景、交互边界与设计原则 |
 | [HANDOFF.md](docs/HANDOFF.md) | 接手本项目的完整上下文（当前状态、硬性规则、常见坑） |
 | [DECISIONS.md](docs/DECISIONS.md) | 架构与功能的设计决策及其取舍理由 |
 | [OPTIMIZATION_NOTES.md](docs/OPTIMIZATION_NOTES.md) | 性能优化任务的动机、测量数据与取舍 |
 | [RENDER-TEST-PROMPT.md](docs/RENDER-TEST-PROMPT.md) | 渲染链路的实测提示词与验收表 |
+| [UI_OPTIMIZATION_REPORT.md](docs/UI_OPTIMIZATION_REPORT.md) | v0.0.159 界面、识别、设置与函数画图的验证记录 |
 
 ---
 
