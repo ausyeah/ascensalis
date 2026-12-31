@@ -11,7 +11,9 @@ data class Word(
     val meaning: String,
     val pos: String = "",
     val full: String = "",
-    val variants: List<String> = emptyList()
+    val variants: List<String> = emptyList(),
+    /** 音标（内置考研词库没有；四六级 / 初中词书与用户导入词书有）。 */
+    val phonetic: String = ""
 )
 
 /**

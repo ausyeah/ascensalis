@@ -1,7 +1,10 @@
 package com.mistakebook.wordbook.ui
 
+import com.mistakebook.wordbook.data.BuiltinBooks
 import com.mistakebook.wordbook.data.Word
+import com.mistakebook.wordbook.data.WordbookBook
 import com.mistakebook.wordbook.data.WordProgress
+import com.mistakebook.wordbook.data.WordScope
 
 /**
  * 单词书主界面标签页。
@@ -173,6 +176,37 @@ data class WordbookUiState(
     val libraryKeyword: String = "",
     val libraryFilterLevel: Int? = null,
     val libraryWords: List<Pair<Word, WordProgress?>> = emptyList(),
+
+    // =========================================================================
+    // 词书与选词范围
+    // =========================================================================
+
+    /** 全部词书（内置在前，用户导入的排在后面）。 */
+    val books: List<WordbookBook> = emptyList(),
+
+    /** 当前词书 id。 */
+    val currentBookId: String = BuiltinBooks.LEGACY_DEFAULT,
+
+    /** 当前词书名（顶部直接显示，用户一眼知道在背哪本）。 */
+    val currentBookName: String = "",
+
+    /** 当前词书的选词范围。 */
+    val scope: WordScope = WordScope(),
+
+    /** 当前范围选中的词数（全范围时等于词书总词数）。 */
+    val scopeSelectedCount: Int = 0,
+
+    /** 当前词书里出现过的分类（供「按分类」筛选）。 */
+    val scopeCategories: List<String> = emptyList(),
+
+    /** 是否正在导入词书。 */
+    val isImporting: Boolean = false,
+
+    /** 最近一次导入的结果（成功 / 跳过 / 失败统计与错误明细）。 */
+    val importResult: com.mistakebook.wordbook.data.ImportResult? = null,
+
+    /** 最近一次导入生成的词书 id（撤销时用它删掉那本词书）。 */
+    val importedBookId: String? = null,
 
     val isLoading: Boolean = false,
     val snackbarMessage: String? = null

@@ -10,7 +10,17 @@ import java.io.InputStreamReader
 import kotlin.random.Random
 
 /**
- * 单词词库仓储（管理内置 4356 词及词根干扰项索引）。
+ * 单词词库仓储（管理当前词书的词条与词根干扰项索引）。
+ *
+ * ## 词书切换
+ *
+ * 词书可替换后，这个仓储不再只管「内置 4356 考研词」，而是管
+ * **当前词书**的词条集合。切词书时调 [useBook] 把内存里的词表整体换掉，
+ * 下游（抽词、干扰项、检索）**一行都不用改**。
+ *
+ * 内置考研词书带词根簇与同义组索引（vocab-index.json）；
+ * 其余词书没有这两份索引，干扰项退到「同词性 → 全库随机」两层，
+ * 与之前索引加载失败时的降级路径一致。
  */
 class VocabRepository(private val context: Context? = null) {
 
@@ -35,6 +45,15 @@ class VocabRepository(private val context: Context? = null) {
      */
     @Volatile
     private var isLoaded = false
+
+    /**
+     * 当前词书 id。
+     *
+     * 默认是内置考研词书——v0.0.160 之前只有这一本，行为保持不变。
+     */
+    @Volatile
+    var currentBookId: String = BuiltinBooks.LEGACY_DEFAULT
+        private set
 
     /**
      * 单元测试专用构造器：支持脱离 Android Context 独立验证同根干扰项与同义词过滤算法。
@@ -95,6 +114,47 @@ class VocabRepository(private val context: Context? = null) {
         }.onFailure {
             android.util.Log.e("VocabRepository", "加载 vocab.json 失败", it)
         }
+    }
+
+    /**
+     * 切换到某本词书的内容。
+     *
+     * 整表替换（不是追加）：用户切到「四六级高频词」时，
+     * 考研词书里的词**不应该**再出现在队列里。
+     *
+     * @param content 词书内容（由 [WordbookRepository] 装载）。
+     */
+    suspend fun useBook(content: BookContent) = withContext(Dispatchers.IO) {
+        if (content.entries.isEmpty()) return@withContext
+        mutex.withLock {
+            wordsList = content.words
+            wordsMap = content.words.associateBy { it.word }
+            clusterOf = buildClusterMap(content.clusters)
+            synIdOf = buildSynMap(content.synGroups)
+            byPos = content.byPos
+            currentBookId = content.bookId
+            isLoaded = true
+        }
+    }
+
+    /** 由词根簇定义算「词 -> 同簇词」索引。 */
+    private fun buildClusterMap(clusters: Map<String, List<String>>): Map<String, List<String>> {
+        val clusterMap = mutableMapOf<String, MutableList<String>>()
+        clusters.values.forEach { group ->
+            group.forEach { word ->
+                clusterMap.getOrPut(word) { mutableListOf() }.addAll(group)
+            }
+        }
+        return clusterMap
+    }
+
+    /** 由同义组定义算「词 -> 组号」索引。 */
+    private fun buildSynMap(synGroups: List<List<String>>): Map<String, Int> {
+        val synMap = mutableMapOf<String, Int>()
+        synGroups.forEachIndexed { groupIndex, group ->
+            group.forEach { word -> synMap[word] = groupIndex }
+        }
+        return synMap
     }
 
     private fun loadIndexInternal() {

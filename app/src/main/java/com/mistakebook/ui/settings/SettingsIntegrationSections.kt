@@ -70,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +105,7 @@ import com.mistakebook.data.prefs.ThemeMode
 import com.mistakebook.data.prefs.UsageSnapshot
 import com.mistakebook.data.prefs.formatCount
 import com.mistakebook.domain.ErrorReason
+import com.mistakebook.ui.wordbook.WordbookBookPickerDialog
 
 @Composable
 internal fun PrintDefaultsSection(
@@ -221,8 +223,39 @@ internal fun WordbookSection(
     // 永远能落到「某一个档位被选中」，不会出现四个 chip 全不选中的鬼状态。
     val current = state.snapshot.wordbookDailyNewLimit
 
+    // 词书选择：设置页也能换词书，不必先跳到背单词页。
+    var showBookPicker by remember { mutableStateOf(false) }
+    val books by viewModel.wordbookBooks.collectAsState()
+    val currentBookId by viewModel.currentWordbookId.collectAsState()
+
     SettingsGroup(title = stringResource(R.string.settings_section_wordbook)) {
         Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showBookPicker = true }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.wordbook_settings_book_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = books.firstOrNull { it.id == currentBookId }?.name.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = stringResource(R.string.wordbook_settings_book_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
             // 标签独占一行，右侧报当前生效值（v0.0.86 用户反馈：原来标签和
             // 四个 chip 挤在同一行，一超宽标签就被压成「一字一行」、
             // 档位换行成两排还错位，整块设置看着是坏的）。
@@ -282,6 +315,15 @@ internal fun WordbookSection(
                 showCustomLimitDialog = false
             },
             onDismiss = { showCustomLimitDialog = false }
+        )
+    }
+
+    if (showBookPicker) {
+        WordbookBookPickerDialog(
+            books = books,
+            currentBookId = currentBookId,
+            onSelectBook = { bookId -> viewModel.switchWordbook(bookId) },
+            onDismiss = { showBookPicker = false }
         )
     }
 }

@@ -8,10 +8,23 @@ import androidx.room.PrimaryKey
  * 单词学习进度实体。
  *
  * 记录每个单词在当前设备上的掌握度、错题本状态、连对次数等。
+ *
+ * ## 为什么主键是 (bookId, word)
+ *
+ * 词书可替换后，同一个单词可能同时出现在多本词书里（「abandon」既在考研词书
+ * 也在四六级词书）。若主键仍只有 `word`，两本词书的进度会互相覆盖——
+ * 用户在四六级词书里背熟一个词，切回考研词书发现它也「已掌握」，
+ * 考研词书等于凭空少了一个词。复合主键把两者的进度彻底隔开，
+ * 内置词书与导入词书互不污染，又共用同一套遗忘曲线 / 错词本 / 熟词本口径。
+ *
+ * v2 → v3 迁移：旧表只有 `word` 主键，全部行的 `bookId` 置为
+ * [BuiltinBooks.LEGACY_DEFAULT]（原内置考研词书），用户的既有进度不丢。
  */
 @Entity(
     tableName = "word_progress",
+    primaryKeys = ["bookId", "word"],
     indices = [
+        Index("bookId"),
         Index("level"),
         Index("isWrongBook"),
         Index("isMastered"),
@@ -20,7 +33,6 @@ import androidx.room.PrimaryKey
     ]
 )
 data class WordProgress(
-    @PrimaryKey
     val word: String,
 
     /** 掌握等级：0: 未学/生词, 1: 模糊/轻度, 2: 认识/熟练, 3: 掌握/精通 */
@@ -66,7 +78,23 @@ data class WordProgress(
     val nextReviewAt: Long = 0L,
 
     /** 记录更新时间戳（毫秒） */
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+
+    /**
+     * 所属词书 id。
+     *
+     * 与 [word] 共同构成复合主键，是「内置词书与导入词书进度互不污染」的落点。
+     *
+     * ## 为什么排在构造参数的最后
+     *
+     * v3 之前这个实体的第一个构造参数是 [word]，外部代码
+     * （含既有单测里的手写实体）按位置传参：`WordProgress("abandon", level = 2)`。
+     * 把 bookId 插到中间会让这类调用**静默错位**（第一个参数被当成 bookId），
+     * 所以新字段一律追加到末尾，带默认值——
+     * 不写 bookId 的老代码默认落到 [BuiltinBooks.LEGACY_DEFAULT]（原内置考研词书），
+     * 与 v2 → v3 迁移的历史数据归到同一本词书，口径一致。
+     */
+    val bookId: String = BuiltinBooks.LEGACY_DEFAULT
 )
 
 /**
@@ -76,7 +104,8 @@ data class WordProgress(
     tableName = "word_study_log",
     indices = [
         Index("answeredAt"),
-        Index("word")
+        Index("word"),
+        Index("bookId")
     ]
 )
 data class WordStudyLog(
@@ -85,5 +114,12 @@ data class WordStudyLog(
     val word: String,
     val isCorrect: Boolean,
     val studyMode: String, // "quiz" or "card"
-    val answeredAt: Long = System.currentTimeMillis()
+    val answeredAt: Long = System.currentTimeMillis(),
+    /**
+     * 所属词书 id：统计与热力图按当前词书口径计算。
+     *
+     * 同样追加在末尾——保持 v3 之前的位置参数顺序不变，
+     * 默认落到 [BuiltinBooks.LEGACY_DEFAULT]（原内置考研词书）。
+     */
+    val bookId: String = BuiltinBooks.LEGACY_DEFAULT
 )

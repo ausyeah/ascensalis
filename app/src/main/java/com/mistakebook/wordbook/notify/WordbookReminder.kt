@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import com.mistakebook.MainActivity
 import com.mistakebook.MistakeBookApp
 import com.mistakebook.R
+import com.mistakebook.wordbook.data.WordbookPrefs
 import kotlinx.coroutines.flow.first
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -42,8 +43,10 @@ class WordbookReminderWorker(
         if (!snapshot.wordbookReminderEnabled) return Result.success()
 
         val goal = snapshot.wordbookDailyGoal
-        val studied = container.wordbookDao
-            .observeStudiedTodayCount(startOfDayMillis())
+        // 每日目标按**当前词书**计：换了一本词书，「今天学了多少」也该换口径。
+        val bookId = WordbookPrefs(appContext).currentBookId
+        val studied = container.wordbookDatabase.wordbookBookDao()
+            .observeStudiedTodayCountOfBook(bookId, startOfDayMillis())
             .first()
         // 已经达标就别打扰了
         if (studied >= goal) return Result.success()

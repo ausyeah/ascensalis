@@ -311,6 +311,37 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         store.setWordbookDailyNewLimit(value)
     }
 
+    /**
+     * 词书清单（设置页的「当前词书」入口用）。
+     *
+     * 与背单词页读的是同一张 `wordbook_book` 表，所以两边看到的清单一致。
+     */
+    val wordbookBooks: StateFlow<List<com.mistakebook.wordbook.data.WordbookBook>> =
+        container.wordbookDatabase.wordbookBookDao().observeBooks()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 当前词书 id。 */
+    private val currentWordbookIdFlow = kotlinx.coroutines.flow.MutableStateFlow(
+        com.mistakebook.wordbook.data.WordbookPrefs(container.appContext).currentBookId
+    )
+
+    /** 当前词书 id。 */
+    val currentWordbookId: StateFlow<String> = currentWordbookIdFlow.asStateFlow()
+
+    /**
+     * 切换当前词书。
+     *
+     * 与背单词页走同一份偏好（[com.mistakebook.wordbook.data.WordbookPrefs]），
+     * 所以在设置里换了词书，背单词页也认。
+     */
+    fun switchWordbook(bookId: String) {
+        val prefs = com.mistakebook.wordbook.data.WordbookPrefs(container.appContext)
+        prefs.currentBookId = bookId
+        currentWordbookIdFlow.value = bookId
+        // 背单词页的抽词缓存是进程内内存，换词书后要让它重建。
+        container.invalidateWordbookCaches()
+    }
+
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch {
         store.setThemeMode(mode)
     }

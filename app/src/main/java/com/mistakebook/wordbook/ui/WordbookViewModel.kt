@@ -3,12 +3,19 @@ package com.mistakebook.wordbook.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mistakebook.di.AppContainer
+import com.mistakebook.wordbook.algo.ScopeCandidate
+import com.mistakebook.wordbook.algo.WordScopeFilter
 import com.mistakebook.wordbook.algo.SpellRules
 import com.mistakebook.wordbook.algo.SpacedRepetitionScheduler
 import com.mistakebook.wordbook.algo.WordbookRules
+import com.mistakebook.wordbook.data.BuiltinBooks
+import com.mistakebook.wordbook.data.BookContent
 import com.mistakebook.wordbook.data.SenseQuestion
 import com.mistakebook.wordbook.data.Word
 import com.mistakebook.wordbook.data.WordProgress
+import com.mistakebook.wordbook.data.WordScope
+import com.mistakebook.wordbook.data.WordbookBook
+import com.mistakebook.wordbook.data.WordbookRepository
 import com.mistakebook.wordbook.data.WordStudyLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +51,63 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
 
     private val vocabRepo = container.vocabRepository
     private val dao = container.wordbookDao
+
+    /**
+     * 词书 / 词条与「按词书隔离」的进度查询。
+     *
+     * 与 [dao] 共用同一个 Room 库实例，所以两边互相可见。
+     * 每次现取而不是缓存：备份 / 恢复会关库重开，缓存住旧实例会拿到已关闭的库。
+     */
+    private val bookDao: com.mistakebook.wordbook.data.WordbookBookDao
+        get() = container.wordbookDatabase.wordbookBookDao()
+
+    /**
+     * 词书仓储：词书清单、当前词书、词书内容装载、导入与删除。
+     *
+     * 这里自己 new 而不是从 [AppContainer] 取：词书体系是本次新增的，
+     * 而 [AppContainer] 不在本条改动线的文件归属内。
+     */
+    private val bookRepo = WordbookRepository(container.appContext) {
+        container.wordbookDatabase.wordbookBookDao()
+    }
+
+    /**
+     * 当前生效的词书 id。
+     *
+     * 所有进度查询、流水写入、抽词统计都以它为准——
+     * 换一本词书，学习进度 / 错词本 / 打卡流水就整体换了一套口径。
+     */
+    @Volatile
+    private var activeBookId: String = BuiltinBooks.LEGACY_DEFAULT
+
+    /**
+     * 当前词书的选词范围。
+     *
+     * 取词时**真的**按它过滤（不是界面上的假过滤），
+     * 见 [pickNextWord] 与 [WordScopeFilter]。
+     */
+    @Volatile
+    private var activeScope: WordScope = WordScope()
+
+    /** 当前词书的候选词（供范围过滤用）。 */
+    @Volatile
+    private var activeCandidates: List<ScopeCandidate> = emptyList()
+
+    /** 统计流的工作（换词书时要重新订阅）。 */
+    private var statsJob: Job? = null
+
+    /** 错词本监听的工作（换词书时要重新订阅）。 */
+    private var wrongBookJob: Job? = null
+
+    /** 词书清单的订阅（重新订阅时要取消旧的）。 */
+    private var booksJob: Job? = null
+
+    /** 最近一次拿到的词书清单（按 id 查名字用，避免首帧显示空名）。 */
+    @Volatile
+    private var booksSnapshot: List<WordbookBook> = emptyList()
+
+    /** 「今天零点」的时间戳参数（每日刷新）。 */
+    private val todayStartFlow = kotlinx.coroutines.flow.MutableStateFlow(getStartOfDayMillis())
 
     /** 间隔复习调度器（v0.0.64 起真正接入打分与抽词，见 recordAnswer / pickNextWord）。 */
     private val scheduler = SpacedRepetitionScheduler()
@@ -228,14 +292,17 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
+            // 词书清单先落库（内置词书播种 + 用户导入词书都在这张表里）。
+            bookRepo.ensureSeeded()
             vocabRepo.ensureLoaded()
+            // 载入当前词书的内容：内置词书走 assets，用户词书走 Room。
+            // 载入后 [vocabRepo] 里的词表整体换成当前词书的。
+            applyBookContent(bookRepo.loadBook(bookRepo.currentBookId))
             // 抽词要用的两份数据先载入内存（只在启动时读一次全表），
             // 之后靠答题增量维护，避免每题都全表扫描。
-            withContext(Dispatchers.IO) {
-                progressCache.putAll(dao.observeAllProgress().first().associateBy { it.word })
-                wrongWordsCache = dao.observeWrongBook().first().map { it.word }.toSet()
-            }
+            reloadProgressCache()
             observeDatabaseStats()
+            observeBooks()
             prepareNextQuestion()
             _uiState.update { it.copy(isLoading = false) }
         }
@@ -276,11 +343,17 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
      * - 当前题：重新抽一道，让界面立刻反映「重来」。
      */
     private suspend fun reloadAfterExternalReset() {
+        // 设置页可能改了当前词书：先对一下，对不上就换词书。
+        val target = bookRepo.currentBookId
+        if (target != activeBookId) {
+            applyBookSwitch(target)
+            return
+        }
         nextQuestionJob?.cancel()
         withContext(Dispatchers.IO) {
             progressCache.clear()
-            progressCache.putAll(dao.observeAllProgress().first().associateBy { it.word })
-            wrongWordsCache = dao.observeWrongBook().first().map { it.word }.toSet()
+            progressCache.putAll(bookDao.observeProgressOfBook(activeBookId).first().associateBy { it.word })
+            wrongWordsCache = bookDao.observeWrongBookOfBook(activeBookId).first().map { it.word }.toSet()
         }
         questionHistory.clear()
         modeSnapshots.clear()
@@ -316,7 +389,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
     private fun observeDatabaseStats() {
         // 「今日」零点参数**每日刷新**（v0.0.67 修复）：旧实现在 VM 构建时
         // 定死，App 常驻过午夜后「今日已学」永远冻结在昨天口径。
-        val todayStart = kotlinx.coroutines.flow.MutableStateFlow(getStartOfDayMillis())
+        val todayStart = todayStartFlow
         viewModelScope.launch {
             while (true) {
                 val now = java.time.ZonedDateTime.now()
@@ -327,18 +400,32 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
                 todayStart.value = getStartOfDayMillis()
             }
         }
-        viewModelScope.launch {
+        subscribeStats(activeBookId)
+    }
+
+    /**
+     * 订阅统计流（今日已学 / 已掌握 / 错词本 / 生词本 / 到期）。
+     *
+     * 换词书要**重新订阅**：Room 的 Flow 是按 bookId 参数化的，
+     * 继续订阅旧词书的话，界面上的统计会一直停在上一本词书的口径上。
+     */
+    private fun subscribeStats(bookId: String) {
+        statsJob?.cancel()
+        wrongBookJob?.cancel()
+
+        val todayStart = todayStartFlow
+        statsJob = viewModelScope.launch {
             // 5 个流：combine 的类型化重载正好支持到 5 个；
             // 「今日已学」的零点参数经 flatMapLatest 跟随跨天刷新
             val studiedToday = todayStart.flatMapLatest { start ->
-                dao.observeStudiedTodayCount(start)
+                bookDao.observeStudiedTodayCountOfBook(bookId, start)
             }
             combine(
                 studiedToday,
-                dao.observeMasteredCount(),
-                dao.observeWrongBookCount(),
-                dao.observeFavoriteCount(),
-                dao.observeDueCount(System.currentTimeMillis())
+                bookDao.observeMasteredCountOfBook(bookId),
+                bookDao.observeWrongBookCountOfBook(bookId),
+                bookDao.observeFavoriteCountOfBook(bookId),
+                bookDao.observeDueCountOfBook(bookId, System.currentTimeMillis())
             ) { today, mastered, wrong, favorite, due ->
                 StatsCounts(today, mastered, wrong, favorite, due)
             }.collect { counts ->
@@ -360,8 +447,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         // 于是「每答一题就整表重查一次错词本 + 逐词 getWord」——
         // 用户在刷题 Tab 上根本看不到这份列表，却一直在为它付代价。
         // 再叠一层「必须真的停在错词本页」的判断，刷题时不刷新。
-        viewModelScope.launch {
-            dao.observeWrongBook()
+        wrongBookJob = viewModelScope.launch {
+            bookDao.observeWrongBookOfBook(bookId)
                 .debounce(WRONG_LIST_DEBOUNCE_MS)
                 .collect {
                     if (_uiState.value.currentTab == WordbookTab.WRONG_BOOK &&
@@ -402,7 +489,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
                 add(Calendar.DAY_OF_YEAR, -6)
             }
             val sinceMs = calendar.timeInMillis
-            val logs = withContext(Dispatchers.IO) { dao.logsSince(sinceMs) }
+            val logs = withContext(Dispatchers.IO) { bookDao.logsOfBookSince(activeBookId, sinceMs) }
             val dayMsOf: (Long) -> Long = { ts ->
                 Calendar.getInstance().apply {
                     timeInMillis = ts
@@ -455,7 +542,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
                 timeInMillis = today
                 add(Calendar.DAY_OF_YEAR, -120)
             }.timeInMillis
-            val logs = withContext(Dispatchers.IO) { dao.logsSince(lookbackStart) }
+        val logs = withContext(Dispatchers.IO) { bookDao.logsOfBookSince(activeBookId, lookbackStart) }
 
             // 按天分组（本地时区 00:00 为界，与 DAO 的今日统计口径一致）
             val dayMsOf: (Long) -> Long = { ts ->
@@ -617,7 +704,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
             // 拼写模式：只给释义，不给单词、不给选项。
             // 题干卡显示的是 currentWord.full/meaning，
             // 单词本身要等用户提交后才揭晓。
-            val progress = dao.getProgress(word.word) ?: WordProgress(word = word.word)
+            val progress = bookDao.getProgressOfBook(activeBookId, word.word)
+                ?: WordProgress(bookId = activeBookId, word = word.word)
             _uiState.update {
                 it.copy(
                     currentWord = word,
@@ -653,7 +741,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
             }
 
             if (senseQ != null) {
-                val progress = dao.getProgress(senseQ.word.word) ?: WordProgress(word = senseQ.word.word)
+                val progress = bookDao.getProgressOfBook(activeBookId, senseQ.word.word)
+                    ?: WordProgress(bookId = activeBookId, word = senseQ.word.word)
                 val labels = listOf("A", "B", "C", "D")
                 val options = senseQ.options.mapIndexed { index, candidateWord ->
                     QuizOption(
@@ -687,7 +776,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
             // 直接按当前词出四选一，保证「切模式不换题」这条铁律。
         }
 
-        val progress = dao.getProgress(word.word) ?: WordProgress(word = word.word)
+        val progress = bookDao.getProgressOfBook(activeBookId, word.word)
+            ?: WordProgress(bookId = activeBookId, word = word.word)
         val distractors = vocabRepo.pickDistractors(word, 3)
 
         // 构造四选一并打乱
@@ -800,16 +890,33 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         val isSenseMode = _uiState.value.studyMode == StudyMode.SENSE
         fun isEligibleSenseWord(w: Word): Boolean = !isSenseMode || vocabRepo.splitSenses(w.meaning).size >= 2
 
+        // **选词范围（新增）**：先把候选池按用户设定的范围裁一刀。
+        //
+        // 这一步是「范围真的生效」的关键：范围不是界面上的假过滤，
+        // 而是**真的缩小了队列**。范围为空时直接开天窗并提示用户，
+        // 绝不偷偷退回全范围——那会让用户以为范围生效了，其实没有。
+        val scopeWords = currentScopeWords()
+        if (scopeWords != null && scopeWords.isEmpty()) {
+            _uiState.update {
+                it.copy(snackbarMessage = "当前选词范围内没有可背的词，换个范围或重置为全范围")
+            }
+            return@withContext null
+        }
+
         // 1. 优先查看短期重现队列（已达到重现题数且不在冷却窗口内的词）
         val deferIndex = deferQueue.indexOfFirst {
-            sessionAnswerCount >= it.reappearAtAnswerCount && it.word.word !in recentWords && isEligibleSenseWord(it.word)
+            sessionAnswerCount >= it.reappearAtAnswerCount && it.word.word !in recentWords &&
+                isEligibleSenseWord(it.word) &&
+                (scopeWords == null || it.word.word in scopeWords)
         }
         if (deferIndex >= 0) {
             val item = deferQueue.removeAt(deferIndex)
             return@withContext item.word
         }
 
-        val allWords = vocabRepo.getAllWords()
+        val allWords = vocabRepo.getAllWords().let { words ->
+            if (scopeWords == null) words else words.filter { it.word in scopeWords }
+        }
         if (allWords.isEmpty()) return@withContext null
 
         val pendingDeferWords = deferQueue.map { it.word.word }.toSet()
@@ -831,6 +938,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         // 2. 错词本 70% / 新词 30%
         val eligibleWrong = wrongWordsCache
             .filter { !blocked(it) }
+            .filter { scopeWords == null || it in scopeWords }
             .mapNotNull { vocabRepo.getWord(it) }
             .filter { isEligibleSenseWord(it) }
 
@@ -902,7 +1010,9 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         if (isSenseMode) {
-            vocabRepo.getMultiSenseWords().randomOrNull(Random)
+            val multi = vocabRepo.getMultiSenseWords()
+                .filter { scopeWords == null || it.word in scopeWords }
+            multi.randomOrNull(Random)
         } else {
             allWords.randomOrNull(Random)
         }
@@ -919,7 +1029,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun countNewWordsToday(): Int {
         val startOfDay = java.time.LocalDate.now()
             .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val byWord = dao.logsSince(startOfDay).groupBy { it.word }
+        val byWord = bookDao.logsOfBookSince(activeBookId, startOfDay).groupBy { it.word }
         if (byWord.isEmpty()) return 0
         return byWord.count { (word, logs) ->
             val p = progressCache[word]
@@ -1057,7 +1167,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
      */
     private suspend fun recordAnswer(current: Word, isCorrect: Boolean, studyModeLabel: String) {
         val now = System.currentTimeMillis()
-        val oldProgress = dao.getProgress(current.word) ?: WordProgress(word = current.word)
+        val oldProgress = bookDao.getProgressOfBook(activeBookId, current.word)
+            ?: WordProgress(bookId = activeBookId, word = current.word)
         // **SRS 排期（v0.0.64）**：此前 README 宣称「跟着记忆曲线安排下次见面」，
         // 实际 nextReviewAt 从未被写过（调度器整个是死代码）。现在答对按
         // 认识档的间隔阶梯（1/3/7/15/30 天）排下次见面，答错 10 分钟后重现。
@@ -1117,6 +1228,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         }
         dao.insertStudyLog(
             WordStudyLog(
+                bookId = activeBookId,
                 word = current.word,
                 isCorrect = isCorrect,
                 studyMode = studyModeLabel,
@@ -1228,7 +1340,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val now = System.currentTimeMillis()
-                val old = dao.getProgress(current.word) ?: WordProgress(word = current.word)
+                val old = bookDao.getProgressOfBook(activeBookId, current.word)
+                    ?: WordProgress(bookId = activeBookId, word = current.word)
 
                 val updated = when (rating) {
                     0 -> {
@@ -1302,6 +1415,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
                 dao.upsertProgress(updated)
                 dao.insertStudyLog(
                     WordStudyLog(
+                        bookId = activeBookId,
                         word = current.word,
                         isCorrect = rating >= 2,
                         studyMode = "card",
@@ -1324,7 +1438,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         if (!isTogglingMaster.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val old = dao.getProgress(current.word) ?: WordProgress(word = current.word)
+                val old = bookDao.getProgressOfBook(activeBookId, current.word)
+                    ?: WordProgress(bookId = activeBookId, word = current.word)
                 val nextMastered = !old.isMastered
                 val updated = old.copy(
                     isMastered = nextMastered,
@@ -1358,7 +1473,8 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
         if (!isTogglingFavorite.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val old = dao.getProgress(current.word) ?: WordProgress(word = current.word)
+                val old = bookDao.getProgressOfBook(activeBookId, current.word)
+                    ?: WordProgress(bookId = activeBookId, word = current.word)
                 val nextFavorite = !old.isFavorite
                 val updated = old.copy(
                     isFavorite = nextFavorite,
@@ -1387,7 +1503,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
     /** 列表页（词库检索 / 生词本）里的收藏切换。 */
     fun toggleFavorite(wordStr: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val p = dao.getProgress(wordStr) ?: return@launch
+            val p = bookDao.getProgressOfBook(activeBookId, wordStr) ?: return@launch
             val updated = p.copy(
                 isFavorite = !p.isFavorite,
                 updatedAt = System.currentTimeMillis()
@@ -1433,10 +1549,10 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
     private fun refreshWrongSubTabList(subTab: WrongSubTab) {
         viewModelScope.launch(Dispatchers.IO) {
             val progressList = when (subTab) {
-                WrongSubTab.WRONG_BOOK -> dao.observeWrongBook().first()
-                WrongSubTab.EVER_WRONG -> dao.observeEverWrong().first()
-                WrongSubTab.MASTERED -> dao.observeMastered().first()
-                WrongSubTab.FAVORITE -> dao.observeFavorite().first()
+                WrongSubTab.WRONG_BOOK -> bookDao.observeWrongBookOfBook(activeBookId).first()
+                WrongSubTab.EVER_WRONG -> bookDao.observeEverWrongOfBook(activeBookId).first()
+                WrongSubTab.MASTERED -> bookDao.observeMasteredOfBook(activeBookId).first()
+                WrongSubTab.FAVORITE -> bookDao.observeFavoriteOfBook(activeBookId).first()
             }
 
             val pairedList = progressList.mapNotNull { p ->
@@ -1449,7 +1565,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
 
     fun removeFromWrongBook(wordStr: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val p = dao.getProgress(wordStr) ?: return@launch
+            val p = bookDao.getProgressOfBook(activeBookId, wordStr) ?: return@launch
             val updated = p.copy(isWrongBook = false, updatedAt = System.currentTimeMillis())
             dao.upsertProgress(updated)
             syncProgressCache(updated)
@@ -1485,7 +1601,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
             val kw = _uiState.value.libraryKeyword
             val filterLv = _uiState.value.libraryFilterLevel
             val matchedWords = vocabRepo.search(kw)
-            val allProgress = dao.observeAllProgress().first().associateBy { it.word }
+            val allProgress = bookDao.observeProgressOfBook(activeBookId).first().associateBy { it.word }
 
             val limit = 100
             val filtered = if (filterLv == null && kw.isBlank()) {
@@ -1516,6 +1632,254 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    /**
+     * 当前范围选中的词名集合。
+     *
+     * 返回 null 表示「全范围」（不筛选，走快路径）。
+     * 返回空集合表示范围里一个词都没有——取词会开天窗并提示用户。
+     */
+    private fun currentScopeWords(): Set<String>? {
+        val scope = activeScope
+        if (scope.isFullRange) return null
+        val candidates = activeCandidates
+        if (candidates.isEmpty()) return null
+        return WordScopeFilter.select(candidates, scope, progressOf = { progressCache[it] }).toSet()
+    }
+
+    /** 把词书内容装进内存（词表 + 候选词 + 范围）。 */
+    private suspend fun applyBookContent(content: BookContent) {
+        activeBookId = content.bookId
+        activeCandidates = content.candidates
+        vocabRepo.useBook(content)
+        activeScope = bookRepo.scopeOf(content.bookId)
+        val categories = content.entries
+            .flatMap { it.category.split('|') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+        _uiState.update {
+            it.copy(
+                currentBookId = content.bookId,
+                currentBookName = booksSnapshot.firstOrNull { it.id == content.bookId }?.name.orEmpty(),
+                scope = activeScope,
+                scopeCategories = categories,
+                totalVocabCount = content.entries.size
+            )
+        }
+        updateScopeSelectedCount()
+    }
+
+    /** 重建进度内存缓存（当前词书口径）。 */
+    private suspend fun reloadProgressCache() {
+        progressCache.clear()
+        progressCache.putAll(bookDao.observeProgressOfBook(activeBookId).first().associateBy { it.word })
+        wrongWordsCache = bookDao.observeWrongBookOfBook(activeBookId).first().map { it.word }.toSet()
+    }
+
+    /** 订阅词书清单。 */
+    private fun observeBooks() {
+        booksJob?.cancel()
+        booksJob = viewModelScope.launch {
+            bookRepo.observeBooks().collect { list ->
+                booksSnapshot = list
+                _uiState.update { state ->
+                    val current = list.firstOrNull { it.id == state.currentBookId }
+                    state.copy(
+                        books = list,
+                        currentBookName = current?.name ?: state.currentBookName
+                    )
+                }
+            }
+        }
+    }
+
+    /** 更新「当前范围选中词数」。 */
+    private fun updateScopeSelectedCount() {
+        val scope = activeScope
+        val count = if (scope.isFullRange) {
+            activeCandidates.size
+        } else {
+            WordScopeFilter.select(activeCandidates, scope, progressOf = { progressCache[it] }).size
+        }
+        _uiState.update { it.copy(scopeSelectedCount = count) }
+    }
+
+    /**
+     * 切换当前词书。
+     *
+     * 切完之后：词表整体换掉、进度缓存按新词书重建、统计流重新订阅、
+     * 会话状态（历史栈 / 重现队列 / 冷却窗口）清空并重新出一道题。
+     *
+     * 关键：进度不串。不同词书的进度在库里按 (bookId, word) 分开存，
+     * 这里重建缓存时读的是新词书的那一份。
+     */
+    fun switchBook(bookId: String) {
+        if (bookId == activeBookId) return
+        viewModelScope.launch { applyBookSwitch(bookId) }
+    }
+
+    /**
+     * 真正执行换词书（[switchBook] 与外部重置都走这里）。
+     *
+     * 换完之后：词表整体换掉、进度缓存按新词书重建、统计流重新订阅、
+     * 会话状态（历史栈 / 重现队列 / 冷却窗口）清空并重新出一道题。
+     *
+     * 关键：进度不串。不同词书的进度在库里按 (bookId, word) 分开存，
+     * 这里重建缓存时读的是新词书的那一份。
+     */
+    private suspend fun applyBookSwitch(bookId: String) {
+        nextQuestionJob?.cancel()
+        bookRepo.setCurrentBook(bookId)
+        val content = bookRepo.loadBook(bookId)
+        if (content.entries.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "这本词书读不出来，可能是数据文件缺失") }
+            return
+        }
+        applyBookContent(content)
+        reloadProgressCache()
+        subscribeStats(bookId)
+        // 会话状态全部作废：上一本词书的题与进度对新词书没有意义。
+        questionHistory.clear()
+        modeSnapshots.clear()
+        deferQueue.clear()
+        deferCount.clear()
+        recentWords.clear()
+        sessionAnswerCount = 0
+        _uiState.update {
+            it.copy(
+                hasPrevious = false,
+                wrongBookList = emptyList(),
+                libraryWords = emptyList(),
+                currentWord = null,
+                currentProgress = null,
+                options = emptyList(),
+                isAnswered = false,
+                selectedOptionIndex = null
+            )
+        }
+        prepareNextQuestion()
+        refreshWeeklyStats()
+        refreshMonthlyStats()
+        if (_uiState.value.currentTab == WordbookTab.LIBRARY) refreshLibraryList()
+        if (_uiState.value.currentTab == WordbookTab.WRONG_BOOK) {
+            refreshWrongSubTabList(_uiState.value.wrongSubTab)
+        }
+    }
+
+    /** 保存选词范围（持久化，重启后仍在）。 */
+    fun saveScope(scope: WordScope) {
+        val normalized = scope.copy(bookId = activeBookId)
+        activeScope = normalized
+        bookRepo.saveScope(normalized)
+        _uiState.update { it.copy(scope = normalized) }
+        updateScopeSelectedCount()
+        // 范围变了，队列要立刻按新范围重取。
+        viewModelScope.launch { prepareNextQuestion() }
+    }
+
+    /** 一键重置为全范围。 */
+    fun resetScope() {
+        bookRepo.resetScope(activeBookId)
+        val full = WordScope.defaultFor(activeBookId)
+        activeScope = full
+        _uiState.update { it.copy(scope = full) }
+        updateScopeSelectedCount()
+        viewModelScope.launch { prepareNextQuestion() }
+    }
+
+    /**
+     * 导入词书文件。
+     *
+     * @param content 文件文本（调用方按 UTF-8 解码）。
+     * @param fileName 文件名（用于默认词书名）。
+     */
+    fun importBook(content: String, fileName: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImporting = true) }
+            val result = com.mistakebook.wordbook.data.WordbookImporter.parse(content, fileName)
+            val book = if (result.isFatal) null else bookRepo.importBook(result)
+            _uiState.update {
+                it.copy(
+                    isImporting = false,
+                    importResult = result,
+                    importedBookId = book?.id,
+                    books = if (book != null) it.books + book else it.books
+                )
+            }
+            if (book != null) {
+                _uiState.update { it.copy(snackbarMessage = "已导入「${book.name}」，共 ${book.entryCount} 个词") }
+                switchBook(book.id)
+            }
+        }
+    }
+
+    /** 关闭导入结果弹层。 */
+    fun dismissImportResult() {
+        _uiState.update { it.copy(importResult = null) }
+    }
+
+    /**
+     * 撤销刚才那次导入：删掉那本词书（连同它的词条与进度）。
+     *
+     * 导入错了数据是常事（选错文件、格式不对），
+     * 没有撤销的话用户只能自己去设置里清数据，代价太大。
+     */
+    fun undoImport() {
+        val bookId = _uiState.value.importedBookId ?: return
+        viewModelScope.launch {
+            bookRepo.deleteBook(bookId)
+            _uiState.update {
+                it.copy(
+                    importResult = null,
+                    importedBookId = null,
+                    books = it.books.filterNot { book -> book.id == bookId }
+                )
+            }
+            if (activeBookId == bookId) {
+                switchBook(BuiltinBooks.LEGACY_DEFAULT)
+            }
+            _uiState.update { it.copy(snackbarMessage = "已撤销这次导入") }
+        }
+    }
+
+    /**
+     * 在当前词书里检索单词（选词范围的手动勾选用）。
+     *
+     * 走 [VocabRepository.search]，所以搜的是**当前词书**的词——
+     * 切了词书，搜索结果也跟着换。
+     */
+    suspend fun searchBookWords(query: String, limit: Int = 50): List<String> =
+        withContext(Dispatchers.IO) {
+            vocabRepo.search(query).take(limit).map { it.word }
+        }
+
+    /**
+     * 删除用户导入的词书（连同词条与进度）。
+     *
+     * 内置词书删不掉——界面上的删除按钮对内置词书也是隐藏的。
+     */
+    fun deleteBook(bookId: String) {
+        viewModelScope.launch {
+            val removed = bookRepo.deleteBook(bookId)
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = if (removed) "已删除这本词书及其学习进度" else "内置词书不能删除"
+                )
+            }
+            if (removed) {
+                if (activeBookId == bookId) {
+                    switchBook(BuiltinBooks.LEGACY_DEFAULT)
+                } else {
+                    observeBooks()
+                }
+            }
+        }
     }
 
     private fun getStartOfDayMillis(): Long {

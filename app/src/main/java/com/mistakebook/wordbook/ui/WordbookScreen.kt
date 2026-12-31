@@ -119,6 +119,11 @@ import com.mistakebook.ui.theme.PaperPrimaryTint
 import com.mistakebook.wordbook.data.Word
 import com.mistakebook.wordbook.data.WordProgress
 import com.mistakebook.wordbook.algo.WordbookRules
+import com.mistakebook.ui.wordbook.WordbookBookSheet
+import com.mistakebook.ui.wordbook.WordbookImportResultDialog
+import com.mistakebook.ui.wordbook.WordbookScopeSheet
+import com.mistakebook.ui.wordbook.rememberWordbookFilePicker
+import com.mistakebook.ui.theme.appColors
 import androidx.compose.ui.res.stringResource
 import com.mistakebook.R
 
@@ -133,6 +138,15 @@ fun WordbookScreen(
     val viewModel: WordbookViewModel = containerViewModel(container) { WordbookViewModel(it) }
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // 词书与选词范围的弹层状态
+    var showBookSheet by remember { mutableStateOf(false) }
+    var showScopeSheet by remember { mutableStateOf(false) }
+
+    val pickFile = rememberWordbookFilePicker(
+        onPicked = { content, name -> viewModel.importBook(content, name) },
+        onError = { message -> viewModel.showMessage(message) }
+    )
 
     LaunchedEffect(state.snackbarMessage) {
         state.snackbarMessage?.let {
@@ -204,6 +218,14 @@ fun WordbookScreen(
                     }
                 )
 
+                // 当前词书与选词范围（用户一眼知道在背哪本、背哪些）
+                WordbookBookBar(
+                    bookName = state.currentBookName,
+                    scopeSummary = scopeSummaryOf(state),
+                    onOpenBooks = { showBookSheet = true },
+                    onOpenScope = { showScopeSheet = true }
+                )
+
                 // 各子视图水平滑动切换
                 HorizontalPager(
                     state = pagerState,
@@ -239,6 +261,44 @@ fun WordbookScreen(
                     .padding(bottom = 16.dp)
             )
         }
+    }
+
+    if (showBookSheet) {
+        WordbookBookSheet(
+            books = state.books,
+            currentBookId = state.currentBookId,
+            onSelectBook = { bookId ->
+                viewModel.switchBook(bookId)
+                showBookSheet = false
+            },
+            onImportClick = {
+                showBookSheet = false
+                pickFile()
+            },
+            onDeleteBook = { bookId -> viewModel.deleteBook(bookId) },
+            onDismiss = { showBookSheet = false }
+        )
+    }
+
+    if (showScopeSheet) {
+        WordbookScopeSheet(
+            scope = state.scope,
+            categories = state.scopeCategories,
+            selectedCount = state.scopeSelectedCount,
+            onSearchWords = { query -> viewModel.searchBookWords(query) },
+            onApply = { scope -> viewModel.saveScope(scope) },
+            onReset = { viewModel.resetScope() },
+            onDismiss = { showScopeSheet = false }
+        )
+    }
+
+    state.importResult?.let { result ->
+        WordbookImportResultDialog(
+            result = result,
+            canUndo = result.successCount > 0,
+            onUndo = { viewModel.undoImport() },
+            onDismiss = { viewModel.dismissImportResult() }
+        )
     }
 }
 
@@ -392,6 +452,72 @@ private fun WordbookTabBar(
             )
         }
     }
+}
+
+/**
+ * 当前词书 + 选词范围的信息条。
+ *
+ * 放在标签栏正下方：用户随时能看到「现在在背哪本词书、范围是什么」，
+ * 两个入口（换词书 / 选词范围）也在这里，不藏在设置页里。
+ */
+@Composable
+private fun WordbookBookBar(
+    bookName: String,
+    scopeSummary: String,
+    onOpenBooks: () -> Unit,
+    onOpenScope: () -> Unit
+) {
+    val colors = appColors()
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onOpenBooks, modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.wordbook_book_bar, bookName),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(onClick = onOpenScope) {
+                Text(
+                    text = stringResource(R.string.wordbook_scope_bar, scopeSummary),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** 选词范围的一句话摘要（显示在信息条上）。 */
+private fun scopeSummaryOf(state: WordbookUiState): String {
+    val scope = state.scope
+    if (scope.isFullRange) return "全范围"
+    val parts = mutableListOf<String>()
+    when (scope.preset) {
+        com.mistakebook.wordbook.data.ScopePreset.ALL -> Unit
+        com.mistakebook.wordbook.data.ScopePreset.UNMASTERED -> parts += "未掌握"
+        com.mistakebook.wordbook.data.ScopePreset.WRONG -> parts += "错词"
+        com.mistakebook.wordbook.data.ScopePreset.MASTERED -> parts += "熟词"
+        com.mistakebook.wordbook.data.ScopePreset.DUE -> parts += "到期"
+    }
+    if (scope.letters.isNotEmpty()) parts += "首字母 ${scope.letters.size} 个"
+    if (scope.categories.isNotEmpty()) parts += "分类 ${scope.categories.size} 个"
+    if (scope.difficulties.isNotEmpty()) parts += "难度 ${scope.difficulties.size} 档"
+    if (scope.includeWords.isNotEmpty()) parts += "手动 ${scope.includeWords.size} 词"
+    if (scope.excludeWords.isNotEmpty()) parts += "排除 ${scope.excludeWords.size} 词"
+    return if (parts.isEmpty()) "全范围" else parts.joinToString(" · ")
 }
 
 // =========================================================================
