@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -30,6 +31,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
@@ -70,6 +73,20 @@ fun ReviewScreen(
     val viewModel: ReviewViewModel = containerViewModel(container) { ReviewViewModel(it) }
     val state by viewModel.uiState.collectAsState()
     val spacing = LocalAppSpacing.current
+
+    // 滚动期间把公式渲染**暂缓**掉。
+    //
+    // 公式渲染是「WebView 往返 + 等帧 + 长卷软件光栅化」，整段跑在主线程上；
+    // 滚动时抢这段主线程，掉帧就是用户说的「卡卡的」。
+    // 暂缓期间公式保持占位（版式稳定），滚动一停立刻补渲染成真公式。
+    val listState = rememberLazyListState()
+    val scrolling by remember { derivedStateOf { listState.isScrollInProgress } }
+
+    // 预热 KaTeX 页面：冷启动加载页面 + 20 个字体要 2 秒多，
+    // 提前加载可以让第一条公式不必等它。
+    LaunchedEffect(container.mathRenderer) {
+        container.mathRenderer.prewarm()
+    }
 
     Scaffold(
         topBar = {
@@ -123,6 +140,8 @@ fun ReviewScreen(
                 else -> ReviewQuestionBody(
                     state = state,
                     mathRenderer = container.mathRenderer,
+                    listState = listState,
+                    scrolling = scrolling,
                     onReveal = viewModel::reveal,
                     onRate = viewModel::rate
                 )
@@ -136,6 +155,8 @@ fun ReviewScreen(
 private fun ReviewQuestionBody(
     state: ReviewUiState,
     mathRenderer: com.mistakebook.math.MathRenderer,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    scrolling: Boolean,
     onReveal: () -> Unit,
     onRate: (ReviewResult) -> Unit
 ) {
@@ -146,6 +167,7 @@ private fun ReviewQuestionBody(
     Box(contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = spacing.contentMaxWidth).fillMaxSize(),
+            state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(spacing.screen),
             verticalArrangement = Arrangement.spacedBy(spacing.md)
         ) {
@@ -159,7 +181,8 @@ private fun ReviewQuestionBody(
                     RichText(
                         text = question.stem,
                         mathRenderer = mathRenderer,
-                        style = MaterialTheme.typography.bodyLarge
+                        style = MaterialTheme.typography.bodyLarge,
+                        renderDeferred = scrolling
                     )
                     // 附图：与详情页一致，横向缩略图可点开看大图
                     val figures = remember(question.id) { question.figurePaths }
@@ -185,7 +208,8 @@ private fun ReviewQuestionBody(
                                 text = "${option.label}. ${option.text}",
                                 mathRenderer = mathRenderer,
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(vertical = spacing.xs)
+                                modifier = Modifier.padding(vertical = spacing.xs),
+                                renderDeferred = scrolling
                             )
                         }
                     }
@@ -212,7 +236,8 @@ private fun ReviewQuestionBody(
                             RichText(
                                 text = question.answer,
                                 mathRenderer = mathRenderer,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                renderDeferred = scrolling
                             )
                         }
                         if (question.analysis.isNotBlank()) {
@@ -226,7 +251,8 @@ private fun ReviewQuestionBody(
                             RichText(
                                 text = question.analysis,
                                 mathRenderer = mathRenderer,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                renderDeferred = scrolling
                             )
                         }
                     }

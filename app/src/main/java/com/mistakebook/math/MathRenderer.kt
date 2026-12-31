@@ -54,6 +54,14 @@ class MathRenderer(context: Context) {
 
     private val appContext = context.applicationContext
 
+    /** 低内存设备不预热：预热会常驻一份 WebView，低端机内存不够。 */
+    private val isLowRamDevice: Boolean = run {
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        am?.isLowRamDevice == true
+    }
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     /**
      * 公式位图缓存上限。
      *
@@ -73,8 +81,47 @@ class MathRenderer(context: Context) {
         override fun sizeOf(key: String, value: RenderedMath): Int = value.bitmap.byteCount
     }
 
+    /**
+     * 渲染路径的**基准约束**（改动前先读这段）。
+     *
+     * 曾经试过把同一道题里 4 个 [com.mistakebook.ui.common.RichText]
+     * （题干 / 选项 / 答案 / 解析）的公式**合并成一条长卷**渲染，
+     * WebView 往返次数从 21 降到 17（-19%）。**这条路已经撤回**，
+     * 原因是它会改掉公式的渲染结果：
+     *
+     * 长卷是**竖着排**的，公式在卷里的 y 坐标由它前面的公式决定。
+     * 一旦同批的公式换了，y 坐标变 → KaTeX 排版的**亚像素相位**变 →
+     * 同一条公式的抗锯齿边缘差一像素 → 裁完的位图高度差 1px →
+     * 版面上整段内容跟着挪 1px。实测 65 条公式里有 45 条的位图指纹变了。
+     *
+     * 更糟的是长卷的**宽度**是这批公式里最宽那条撑出来的，
+     * 公式自己会被按「卷宽」等比缩放（math.html 的 transform 分支），
+     * 于是**同一条公式在不同批次里能被缩放成不同大小**（实测差 7%）。
+     *
+     * 「渲染结果不许变」是硬要求，性能是软要求，所以合并撤回。
+     * 真正让「卡卡的」变好的是另外两件事：
+     * [prewarm]（把 KaTeX 冷加载挪出关键路径）与
+     * [com.mistakebook.ui.common.RichText] 的 `renderDeferred`（滚动中暂缓渲染）。
+     */
     private var webView: WebView? = null
     private var pageLoaded: CompletableDeferred<Unit> = CompletableDeferred()
+
+    init {
+        // **提前把 KaTeX 页面与字体加载起来。**
+        //
+        // 冷启动要 300ms 以上：WebView 初始化 + math.html + 20 个 KaTeX 字体
+        // 全部就绪（实测本机模拟器 330ms，真机冷启动更久）。
+        // 等用户点进复习页才加载，**第一条公式就得等它**——
+        // 用户看到的就是「打开复习页，公式半天不出来」。
+        //
+        // 延迟一点再开始，别和 App 首帧抢主线程。
+        // 代价是一份 WebView 常驻内存（低端机直接不预热）。
+        if (!isLowRamDevice) {
+            mainHandler.postDelayed({
+                runCatching { ensureWebView() }
+            }, PREWARM_DELAY_MS)
+        }
+    }
 
     /**
      * 公式前景色（CSS 串）。
@@ -422,6 +469,21 @@ class MathRenderer(context: Context) {
 
     private fun hexOf(color: Int): String = String.format("#%08X", color)
 
+    /**
+     * 渲染耗时打点。**只写日志，不改变任何渲染行为。**
+     *
+     * 格式固定为 `MathPerf|<事件>|<字段>=<值>|…`，便于用 `adb logcat` 直接
+     * 统计 p50/p95：字段用 `|` 分隔、顺序固定，解析脚本不需要猜格式。
+     *
+     * 只在 debug 包里打：正式包不需要这些行，也不该为它们付字符串拼接的钱。
+     */
+    private fun perfLog(event: String, vararg fields: Pair<String, Any>) {
+        if (!com.mistakebook.BuildConfig.DEBUG) return
+        val sb = StringBuilder("MathPerf|").append(event)
+        fields.forEach { (key, value) -> sb.append('|').append(key).append('=').append(value) }
+        Log.i(TAG, sb.toString())
+    }
+
     private data class AlphaInfo(
         val total: Int,
         val opaque: Int,
@@ -582,6 +644,22 @@ class MathRenderer(context: Context) {
     }
 
     /**
+     * **预热**：把 KaTeX 页面与字体提前加载起来。
+     *
+     * 冷启动时 WebView 要初始化 Chromium、加载 math.html、再等 20 个
+     * KaTeX 字体就绪——实测 **2.4 秒**。这段时间里第一条公式只能停在占位态，
+     * 用户看到的就是「打开复习页公式半天不出来」。
+     *
+     * 提前调用可以把这段等待挪到用户还在浏览别的界面的时候，
+     * 等真的要看公式时页面已经就绪。
+     */
+    suspend fun prewarm() {
+        withContext(Dispatchers.Main) {
+            runCatching { ensureWebView() }
+        }
+    }
+
+    /**
      * 解析 `render()` 返回的 `{"w":..,"h":..,"fs":..}`（单位已是设备像素）。
      */
     private data class Size(val width: Int, val height: Int, val fontPx: Float, val err: Int = 0, val errMsg: String = "")
@@ -672,10 +750,14 @@ class MathRenderer(context: Context) {
     fun cachedOf(
         items: List<Triple<String, String, Boolean>>,
         colorCss: String = fgCss
-    ): Map<String, RenderedMath> = cachedOf(
-        cache = { key -> cache.get(formatCacheKey(colorCss, key)) },
-        items = items
-    )
+    ): Map<String, RenderedMath> {
+        val out = cachedOf(
+            cache = { key -> cache.get(formatCacheKey(colorCss, key)) },
+            items = items
+        )
+        perfLog("cachedOf", "n" to items.size, "hits" to out.size)
+        return out
+    }
 
     suspend fun renderAll(
         items: List<Triple<String, String, Boolean>>,
@@ -683,6 +765,7 @@ class MathRenderer(context: Context) {
     ): Map<String, RenderedMath?> = withContext(Dispatchers.Main) {
         if (items.isEmpty()) return@withContext emptyMap()
 
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         // 命中缓存的直接给值，不再进 WebView
         val results = linkedMapOf<String, RenderedMath?>()
         val pending = mutableListOf<Triple<String, String, Boolean>>()
@@ -694,17 +777,36 @@ class MathRenderer(context: Context) {
                 pending.add(Triple(key, latex, display))
             }
         }
-        if (pending.isEmpty()) return@withContext results
+        if (pending.isEmpty()) {
+            perfLog(
+                "renderAll",
+                "n" to items.size,
+                "hits" to items.size,
+                "miss" to 0,
+                "ms" to (android.os.SystemClock.elapsedRealtime() - startedAt)
+            )
+            return@withContext results
+        }
 
         // 超量分批：一张长卷的位图开销随公式数线性增长，
         // 一次画 40 个公式会比画 4 批 10 个更容易触发 GC 抖动。
         //
         // 分批放在**缓存过滤之后**：命中项已从 pending 里剔掉了，
         // 所以这里的批大小是「真正要画的条数」，不会因为缓存命中而被摊薄。
+        //
+        // **批的组成必须与 v0.0.160 一致**——长卷里公式的 y 坐标由它前面
+        // 的公式决定，同批换了公式就会改掉渲染结果（见上面那段说明）。
         splitPending(pending.map { it.first }, BATCH_LIMIT).forEach { batchKeys ->
             val subset = pending.filter { it.first in batchKeys }
             results.putAll(renderPending(subset, colorCss))
         }
+        perfLog(
+            "renderAll",
+            "n" to items.size,
+            "hits" to (items.size - pending.size),
+            "miss" to pending.size,
+            "ms" to (android.os.SystemClock.elapsedRealtime() - startedAt)
+        )
         return@withContext results
     }
 
@@ -731,12 +833,14 @@ class MathRenderer(context: Context) {
                 val deduped = mutableListOf<Triple<String, String, Boolean>>()
                 pending.forEach { item ->
                     val hit = cache.get(formatCacheKey(colorCss, item.first))
-                    if (hit != null) results[item.first] = hit else deduped += item
+                    if (hit != null) results[item.first] = hit
+                    else deduped += item
                 }
                 if (deduped.isEmpty()) return@withLock
                 // 批量路径同样要先推主题色：长卷里每个公式都继承 #sheet 的 color。
                 pushForegroundColor(view, colorCss)
                 val script = buildBatchScript(deduped)
+                val jsStartedAt = android.os.SystemClock.elapsedRealtime()
                 // err=3 = KaTeX 字体尚未就绪（math.html 的字体闸门）。
                 // 这是**瞬时**状态：本地 file:// 字体通常毫秒级完成，
                 // 冷 WebView / 低端机偶发慢一点。直接判失败会把源码
@@ -767,11 +871,13 @@ class MathRenderer(context: Context) {
                 // 视口要先撑到长卷高度，view.draw 才画得到全部内容。
                 // 顺序反了只会拿到第一屏，量出的 sheetRect 也是截断的。
                 relayoutForBatch(view, layout.sheetHeight)
+                val captureStartedAt = android.os.SystemClock.elapsedRealtime()
                 val sheet = captureSheet(view, layout.sheetWidth, layout.sheetHeight)
                 if (sheet == null) {
                     deduped.forEach { (key, _) -> results[key] = null }
                     return@withLock
                 }
+                val sliceStartedAt = android.os.SystemClock.elapsedRealtime()
                 layout.entries.forEach { entry ->
                     val key = entry.key
                     // 渲染失败（含被 JSON 转义破坏）一律回退成源码，
@@ -789,6 +895,14 @@ class MathRenderer(context: Context) {
                     results[key] = value
                 }
                 sheet.recycle()
+                perfLog(
+                    "batch",
+                    "n" to deduped.size,
+                    "js" to (captureStartedAt - jsStartedAt),
+                    "capture" to (sliceStartedAt - captureStartedAt),
+                    "slice" to (android.os.SystemClock.elapsedRealtime() - sliceStartedAt),
+                    "sheet" to "${layout.sheetWidth}x${layout.sheetHeight}"
+                )
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
@@ -964,10 +1078,22 @@ class MathRenderer(context: Context) {
         private const val FONTS_BRIDGE_TIMEOUT_MS = 3_000L
         private const val TOLERANCE = 12
         private const val DEFAULT_FONT_PX = 112f
+        /**
+         * 预热延迟。给 App 首帧让出主线程——预热本身要建一个 WebView，
+         * 撞上首帧就是一次可见的卡顿。
+         */
+        private const val PREWARM_DELAY_MS = 1_200L
     private const val MATHML_CACHE_ENTRIES = 400
         // 单位是设备像素；换算成 CSS 视口约 730px @3x，足够放下常规公式
         // 视口要足够宽：aligned 公式块可能很长，宽度不够就会触发字号缩小甚至裁切。
         // 高度给足，一块多行公式才不会被切掉。
+        //
+        // **宽度不要再改小**：长卷里每个公式的外框宽度是「shrink-to-fit」的结果，
+        // 它会被这条视口宽度卡住（视口越窄，外框可能被压到可用宽度，
+        // 于是 math.html 的 transform 分支把公式整体缩放）。
+        // 实测把 3200 改成 2176 之后，同一条公式（`f(x)`、`f(x)=\frac{x^2-4}{x-2}`）
+        // 在同一批里被画小了 15%~50%，而 JS 量到的外框一模一样——
+        // 「渲染结果不许变」是硬要求，所以宽度保持 v0.0.160 的值。
         private const val VIEWPORT_WIDTH = 3200
         private const val VIEWPORT_HEIGHT = 1600
 

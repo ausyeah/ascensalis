@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -130,7 +131,19 @@ fun RichText(
      * `streaming=false` 时把 `\frac{...}` 原样摊出来。聊天里给一句
      * 「公式无法渲染」比糊一段源码更不刺眼，源码仍可通过 onMathFailures 上报体检。
      */
-    showFailedMathSource: Boolean = true
+    showFailedMathSource: Boolean = true,
+    /**
+     * **是否暂缓公式渲染**（滚动中用）。
+     *
+     * 公式渲染是「WebView 往返 + 等帧 + 长卷光栅化」，整段跑在主线程上。
+     * 滚动期间做这件事，掉帧就是用户说的「卡卡的」。
+     *
+     * 暂缓期间公式显示占位（版式先稳住），滚动停下来后立刻补渲染，
+     * **最终一定是渲染好的真公式**，不会降级成源码或静态图。
+     *
+     * 命中缓存的公式不受影响：缓存里的位图是纯内存查表，照常显示。
+     */
+    renderDeferred: Boolean = false
 ) {
     // 走缓存：item 滑出视口销毁后滑回来不再重解（列表滑动卡顿的主因之一）。
     // 流式期间调用方（MessageBubble）已按 100ms 防抖喂入文本（见 streamTextDebounced），
@@ -181,6 +194,16 @@ fun RichText(
     val mathQueue = remember(mathRenderer) {
         MutableStateFlow<List<Triple<String, String, Boolean>>>(emptyList())
     }
+    // 暂缓开关：滚动中为 true。用 StateFlow 而不是直接读参数，
+    // 是为了让渲染协程能在挂起状态下等它翻转（参数变化不重启协程）。
+    //
+    // **必须按「本块」记，不能按 mathRenderer 记**：同一个 MathRenderer
+    // 被复习页的题干/选项/答案/解析与聊天气泡共用，而暂缓与否是**每块自己的**。
+    // 早先写成 `remember(mathRenderer)` 时，聊天里任意一个气泡重组一次
+    // 就会把共享的开关拨回 false，复习页滚动中的公式**照样被渲染**——
+    // 暂缓形同虚设。
+    val deferRender = remember { MutableStateFlow(false) }
+    SideEffect { deferRender.value = renderDeferred }
     SideEffect { mathQueue.value = requests }
     LaunchedEffect(mathRenderer) {
         // StateFlow 天然只保留最新值：collect 处理完当前批之后一定读到
@@ -193,6 +216,13 @@ fun RichText(
             var pending = mathPendingOf(latest, renderedMath)
             var attempt = 0
             while (pending.isNotEmpty()) {
+                // 滚动中不抢主线程：等滚动停下来再渲染。
+                // 期间公式保持占位（版式稳定），不会闪源码。
+                if (deferRender.value) {
+                    deferRender.first { !it }
+                    pending = mathPendingOf(latest, renderedMath)
+                    continue
+                }
                 val result = mathRenderer.renderAll(pending)
                 renderedMath.putAll(result)
                 val failedKeys = result.filterValues { it == null }.keys
