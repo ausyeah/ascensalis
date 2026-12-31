@@ -14,7 +14,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -95,6 +94,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -165,6 +165,23 @@ import com.mistakebook.R
  *
  * 选中值 = 距轮盘中线最近的 item 的下标 % 真实数量，与滚动位置天然同步，
  * 不需要额外记「当前选中第几项」的状态。
+ *
+ * ## 初值为什么必须「正中」（v0.0.161 修的跳格缺陷）
+ *
+ * LazyColumn 的 `initialFirstVisibleItemIndex` 把那一项放在**视口顶部**，
+ * 不是中间（滚动偏移 0 = 该项顶边贴着视口顶边）。而选中值取的是
+ * **离中线最近**的那一项：48dp 一格、180dp 视口，中线落在第二格里，
+ * 于是「中线最近项」= 首项 + 1 —— 打开轮盘就凭空多一格，
+ * 0 小时 50 分变成 1 小时 51 分（小时、分钟同时 +1）。
+ *
+ * 另外 `verticalArrangement = Arrangement.Center` 在这里是**空转**：
+ * LazyList 只在「整个内容比视口短」时才用 arrangement 摆位，
+ * 而 2600 / 12000 项的内容远长于视口，arrangement 根本不生效。
+ *
+ * 修法：初值改成「目标项正好落在中线」——即把初始滚动偏移设为
+ * `-(视口高 - 格高) / 2`。这与 fling 吸附后的静止位（Compose 的
+ * `SnapPosition.Center` 默认行为）**同一个格位**，所以打开即当前值、
+ * 滑动一格才动一格，两列各自独立。
  */
 @Composable
 internal fun DurationWheelDialog(
@@ -172,80 +189,17 @@ internal fun DurationWheelDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit
 ) {
-    val hours = remember { (0..12).toList() }
-    val minutes = remember { (0..59).toList() }
-    val initH = initialMinutes / 60
-    val initM = initialMinutes % 60
-
-    val hourState = rememberLazyListState(
-        initialFirstVisibleItemIndex = WHEEL_REPEAT / 2 * hours.size + initH
-    )
-    val minuteState = rememberLazyListState(
-        initialFirstVisibleItemIndex = WHEEL_REPEAT / 2 * minutes.size + initM
-    )
-
-    // 当前选中的真实值：每帧重算太浪费，只在滚动中/停下时变——
-    // derivedStateOf 依赖的是 layoutInfo，滚动停了对它求值也不重组。
-    val selectedHour by remember {
-        derivedStateOf { centeredWheelValue(hourState, hours.size) }
-    }
-    val selectedMinute by remember {
-        derivedStateOf { centeredWheelValue(minuteState, minutes.size) }
-    }
-    val totalMinutes = selectedHour * 60 + selectedMinute
+    // 轮盘当前选中的总分钟数：初值就是打开时的时长，拨动后由面板回传。
+    var totalMinutes by remember { mutableIntStateOf(initialMinutes) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pomodoro_pick_duration_title)) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // 预览行：把两列的选择合成一句人话
-                Text(
-                    text = if (totalMinutes >= 60) {
-                        "${selectedHour} 小时 ${selectedMinute} 分钟"
-                    } else {
-                        "${selectedMinute} 分钟"
-                    },
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    WheelColumn(
-                        values = hours,
-                        state = hourState,
-                        label = stringResource(R.string.pomodoro_wheel_hour),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = ":",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
-                    WheelColumn(
-                        values = minutes,
-                        state = minuteState,
-                        label = stringResource(R.string.pomodoro_wheel_minute),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.pomodoro_wheel_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            DurationWheelPanel(
+                initialMinutes = initialMinutes,
+                onSelectionChange = { totalMinutes = it }
+            )
         },
         confirmButton = {
             TextButton(
@@ -264,6 +218,97 @@ internal fun DurationWheelDialog(
 }
 
 
+/**
+ * 轮盘面板（预览行 + 小时列 + 分钟列 + 提示）。
+ *
+ * 从对话框里抽出来是为了能直接截图测试：对话框是独立窗口，
+ * 截图工具不一定能拍到它；面板则是普通布局，位置关系一目了然。
+ */
+@Composable
+internal fun DurationWheelPanel(
+    initialMinutes: Int,
+    onSelectionChange: (Int) -> Unit = {}
+) {
+    val hours = remember { (0..12).toList() }
+    val minutes = remember { (0..59).toList() }
+    val initH = initialMinutes / 60
+    val initM = initialMinutes % 60
+
+    val density = LocalDensity.current
+    val centerOffsetPx = remember(density) { DurationWheelMath.centerOffsetPx(density) }
+
+    val hourState = rememberLazyListState(
+        initialFirstVisibleItemIndex = DurationWheelMath.indexForValue(initH, hours.size),
+        initialFirstVisibleItemScrollOffset = DurationWheelMath.initialScrollOffsetPx(centerOffsetPx)
+    )
+    val minuteState = rememberLazyListState(
+        initialFirstVisibleItemIndex = DurationWheelMath.indexForValue(initM, minutes.size),
+        initialFirstVisibleItemScrollOffset = DurationWheelMath.initialScrollOffsetPx(centerOffsetPx)
+    )
+
+    // 当前选中的真实值：每帧重算太浪费，只在滚动中/停下时变——
+    // derivedStateOf 依赖的是 layoutInfo，滚动停了对它求值也不重组。
+    val selectedHour by remember(hourState, initH) {
+        derivedStateOf { centeredWheelValue(hourState, hours.size, initH) }
+    }
+    val selectedMinute by remember(minuteState, initM) {
+        derivedStateOf { centeredWheelValue(minuteState, minutes.size, initM) }
+    }
+    val totalMinutes = selectedHour * 60 + selectedMinute
+
+    LaunchedEffect(totalMinutes) { onSelectionChange(totalMinutes) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // 预览行：把两列的选择合成一句人话
+        Text(
+            text = if (totalMinutes >= 60) {
+                "$selectedHour 小时 $selectedMinute 分钟"
+            } else {
+                "$selectedMinute 分钟"
+            },
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DurationWheelMath.VIEWPORT_HEIGHT_DP.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            WheelColumn(
+                values = hours,
+                state = hourState,
+                label = stringResource(R.string.pomodoro_wheel_hour),
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = ":",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+            WheelColumn(
+                values = minutes,
+                state = minuteState,
+                label = stringResource(R.string.pomodoro_wheel_minute),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.pomodoro_wheel_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+
 /** 单列竖向滚轮。 */
 @Composable
 private fun WheelColumn(
@@ -276,13 +321,16 @@ private fun WheelColumn(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Box(modifier = modifier.height(180.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier.height(DurationWheelMath.VIEWPORT_HEIGHT_DP.dp),
+        contentAlignment = Alignment.Center
+    ) {
         // 选中带的底：一条居中横带，把「选中项」这件事画出来
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
-                .height(48.dp)
+                .height(DurationWheelMath.ITEM_HEIGHT_DP.dp)
                 .fillMaxWidth()
         ) {}
 
@@ -306,16 +354,17 @@ private fun WheelColumn(
             state = state,
             modifier = Modifier.fillMaxSize(),
             flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            horizontalAlignment = Alignment.CenterHorizontally
+            // 不要加 verticalArrangement = Arrangement.Center：
+            // LazyList 只在「内容比视口短」时才用 arrangement 摆位，
+            // 这里内容远长于视口，它是空转；居中靠的是初始滚动偏移（见文件头注释）。
         ) {
             items(
                 count = values.size * WHEEL_REPEAT,
                 key = { index -> index }
             ) { index ->
                 val value = values[index % values.size]
-                val selected = centeredWheelValue(state, values.size) == value &&
-                    isItemCentered(state, index)
+                val selected = isItemCentered(state, index)
                 // 选中项放大、主色、加粗；其余按距中线距离淡出
                 val centerOffsetPx = wheelCenterOffset(state, index)
                 val distance = abs(centerOffsetPx)
@@ -324,7 +373,7 @@ private fun WheelColumn(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(DurationWheelMath.ITEM_HEIGHT_DP.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -359,26 +408,93 @@ private fun WheelColumn(
 }
 
 /** 轮盘数据重复份数：够滑几千屏，又不会让下标溢出 Int。 */
-private const val WHEEL_REPEAT = 200
+private const val WHEEL_REPEAT = DurationWheelMath.REPEAT
 
 
-/** 当前居中 item 的真实值（下标 % 真实数量）。 */
+/**
+ * 轮盘的纯计算：初值定位、索引↔取值、居中判定。
+ *
+ * 抽成纯函数是为了能进单元测试——UI 层的「打开轮盘跳一格」这种缺陷，
+ * 光看 Compose 代码很难证伪，落到纯函数上就能钉死。
+ */
+internal object DurationWheelMath {
+
+    /** 轮盘视口高度（dp）。小时 / 分钟两列共用。 */
+    const val VIEWPORT_HEIGHT_DP = 180
+
+    /** 单个刻度高度（dp）。固定值，字体再大也不改——否则格位会漂。 */
+    const val ITEM_HEIGHT_DP = 48
+
+    /** 轮盘数据重复份数。 */
+    const val REPEAT = 200
+
+    /**
+     * 视口中线相对视口顶部的偏移（px）：(视口高 - 格高) / 2。
+     *
+     * 目标刻度的顶边落在它上面，刻度中心就正好压在中线上。
+     */
+    fun centerOffsetPx(density: androidx.compose.ui.unit.Density): Int = with(density) {
+        (VIEWPORT_HEIGHT_DP.dp.roundToPx() - ITEM_HEIGHT_DP.dp.roundToPx()) / 2
+    }
+
+    /**
+     * 初始滚动偏移（px）。
+     *
+     * LazyList 里 `scrollOffset` 为正表示内容往上走（该项被推出视口顶边），
+     * 所以要让目标刻度**下移**到中线，就取负值。
+     */
+    fun initialScrollOffsetPx(centerOffsetPx: Int): Int = -centerOffsetPx
+
+    /** 真实取值 → 列表下标（落在重复段正中间，两侧都能无限滚）。 */
+    fun indexForValue(value: Int, realCount: Int): Int =
+        REPEAT / 2 * realCount + value.coerceIn(0, realCount - 1)
+
+    /** 列表下标 → 真实取值。 */
+    fun valueForIndex(index: Int, realCount: Int): Int =
+        ((index % realCount) + realCount) % realCount
+
+    /** 视口里的一条刻度（下标 / 顶边偏移 / 高度）。 */
+    internal data class WheelItem(val index: Int, val offset: Int, val size: Int)
+
+    /**
+     * 离视口中线最近的那条刻度的下标。
+     *
+     * 这是「轮盘选中项」的唯一判据：视觉上中线压在哪一格，值就是哪一格。
+     */
+    fun centeredIndex(items: List<WheelItem>, viewportCenterPx: Int): Int {
+        var bestIndex = items.first().index
+        var bestDistance = Int.MAX_VALUE
+        items.forEach { item ->
+            val distance = abs(item.offset + item.size / 2 - viewportCenterPx)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestIndex = item.index
+            }
+        }
+        return bestIndex
+    }
+}
+
+
+/**
+ * 当前居中 item 的真实值（下标 % 真实数量）。
+ *
+ * 首帧还没布局（layoutInfo 为空）时回退到 [fallbackValue]，
+ * 免得先闪一个错值再跳回来。
+ */
 private fun centeredWheelValue(
     state: androidx.compose.foundation.lazy.LazyListState,
-    realCount: Int
+    realCount: Int,
+    fallbackValue: Int
 ): Int {
+    val items = state.layoutInfo.visibleItemsInfo
+    if (items.isEmpty()) return fallbackValue
     val center = (state.layoutInfo.viewportStartOffset + state.layoutInfo.viewportEndOffset) / 2
-    var bestIndex = state.firstVisibleItemIndex
-    var bestDistance = Int.MAX_VALUE
-    state.layoutInfo.visibleItemsInfo.forEach { item ->
-        val itemCenter = item.offset + item.size / 2
-        val distance = abs(itemCenter - center)
-        if (distance < bestDistance) {
-            bestDistance = distance
-            bestIndex = item.index
-        }
-    }
-    return bestIndex % realCount
+    val index = DurationWheelMath.centeredIndex(
+        items.map { DurationWheelMath.WheelItem(it.index, it.offset, it.size) },
+        center
+    )
+    return DurationWheelMath.valueForIndex(index, realCount)
 }
 
 
@@ -387,18 +503,13 @@ private fun isItemCentered(
     state: androidx.compose.foundation.lazy.LazyListState,
     index: Int
 ): Boolean {
+    val items = state.layoutInfo.visibleItemsInfo
+    if (items.isEmpty()) return false
     val center = (state.layoutInfo.viewportStartOffset + state.layoutInfo.viewportEndOffset) / 2
-    var bestIndex = state.firstVisibleItemIndex
-    var bestDistance = Int.MAX_VALUE
-    state.layoutInfo.visibleItemsInfo.forEach { item ->
-        val itemCenter = item.offset + item.size / 2
-        val distance = abs(itemCenter - center)
-        if (distance < bestDistance) {
-            bestDistance = distance
-            bestIndex = item.index
-        }
-    }
-    return bestIndex == index
+    return DurationWheelMath.centeredIndex(
+        items.map { DurationWheelMath.WheelItem(it.index, it.offset, it.size) },
+        center
+    ) == index
 }
 
 

@@ -28,10 +28,13 @@ object VariantPrompts {
         5. 公式一律用 ${'$'}...${'$'} 的 LaTeX 写法，不要转成纯文本。
         6. answer 必须与题干自洽；analysis 按步骤组织，步骤间用 \n 分隔。
         7. knowledge_points 取 2~5 个。
+        8. subject：与原题**同一个学科**。原题给了学科就原样沿用（用户选的优先）；
+           原题没给就输出最贴切的通用学科名（如 数学、英语、政治、专业课……），
+           允许英文或任何其他学科名，不要只从固定的几项里挑。
 
         输出 JSON 结构（字段名必须完全一致）：
         {
-          "subject": "数学|物理|化学|生物|语文|英语|历史|地理|政治|其他",
+          "subject": "与原题一致的学科名，如 数学 / 英语 / 政治 / 专业课；也允许英文或其他学科名",
           "title": "简短标题",
           "knowledge_points": ["..."],
           "stem": "题干",
@@ -46,7 +49,7 @@ object VariantPrompts {
         appendLine("请基于下面这道原题出一道变式题，并按系统指令输出 JSON：")
         appendLine()
         appendLine("-----原题 BEGIN-----")
-        appendLine("学科：${subjectName?.takeIf { it.isNotBlank() } ?: "未标注"}")
+        appendLine("学科：${subjectName?.takeIf { it.isNotBlank() } ?: "未标注（请自行判断最贴切的通用学科名）"}")
         if (origin.title.isNotBlank()) appendLine("标题：${origin.title}")
         appendLine("题干：${origin.stem}")
         val opts = origin.options

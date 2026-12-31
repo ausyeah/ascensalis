@@ -99,7 +99,7 @@ object SaveQuestionTools {
                             "subject",
                             buildJsonObject {
                                 put("type", "string")
-                                put("description", "学科名，如「数学」「物理」「通信原理」；不确定就留空")
+                                put("description", "学科名，如「数学」「英语」「物理」；不确定就留空")
                             }
                         )
                         put(

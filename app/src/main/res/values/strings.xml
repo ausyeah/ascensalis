@@ -467,7 +467,7 @@
     <string name="edit_figure_remove">移除附图</string>
     <string name="edit_recrop">重新裁剪</string>
     <string name="edit_subject_manual">识别不出来？手动填学科</string>
-    <string name="edit_subject_manual_hint">例如：通信原理</string>
+    <string name="edit_subject_manual_hint">例如：物理</string>
     <string name="detail_variant_generate">举一反三：出一道同源变式题</string>
 
     <string name="detail_variant_title">变式题</string>

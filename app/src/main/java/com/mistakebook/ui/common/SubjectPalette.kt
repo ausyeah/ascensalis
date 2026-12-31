@@ -18,7 +18,7 @@ object SubjectPalette {
         "历史" to Color(0xFF8A6A4F),   // 棕
         "地理" to Color(0xFF3E7F86),   // 灰青
         "政治" to Color(0xFFA24A63),   // 酒红
-        "通信原理" to Color(0xFF4E8A72), // 灰绿
+        "专业课" to Color(0xFF8A6A4F),  // 棕（与预置学科一致，具体专业由用户自建后单独配色）
         "其他" to Color(0xFF7A7168)    // 暖灰
     )
 

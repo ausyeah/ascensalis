@@ -266,7 +266,7 @@ fun QuestionEditScreen(
                         selectedId = draft.subjectId,
                         onSelect = viewModel::setSubject
                     )
-                    // 学科空着（或只填了「其他」）时给手填框，用户可以自己写「通信原理」
+                    // 学科空着（或只填了「其他」）时给手填框，用户可以自己写「物理」
                     if (draft.subjectId == null ||
                         draft.subjectName == com.mistakebook.data.local.entities.Subject.FALLBACK
                     ) {
