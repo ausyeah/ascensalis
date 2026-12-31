@@ -73,12 +73,16 @@ class ChatEmptyBrandTest {
         assertTrue(
             "浅色版必须在 drawable-nodpi",
             File("src/main/res/drawable-nodpi/brand_emblem_light.png").exists() ||
-                File("app/src/main/res/drawable-nodpi/brand_emblem_light.png").exists()
+                File("app/src/main/res/drawable-nodpi/brand_emblem_light.png").exists() ||
+                File("src/main/res/drawable-nodpi/brand_emblem_light.webp").exists() ||
+                File("app/src/main/res/drawable-nodpi/brand_emblem_light.webp").exists()
         )
         assertTrue(
             "深色版必须在 drawable-nodpi（强制浅色/深色主题时也要有得换）",
             File("src/main/res/drawable-nodpi/brand_emblem_dark.png").exists() ||
-                File("app/src/main/res/drawable-nodpi/brand_emblem_dark.png").exists()
+                File("app/src/main/res/drawable-nodpi/brand_emblem_dark.png").exists() ||
+                File("src/main/res/drawable-nodpi/brand_emblem_dark.webp").exists() ||
+                File("app/src/main/res/drawable-nodpi/brand_emblem_dark.webp").exists()
         )
         assertFalse(
             "Canvas 相机已退役（v0.0.121 徽章替代），不许残留在空状态里",

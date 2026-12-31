@@ -21,10 +21,20 @@ class MemoryWiringTest {
             "buildContext 要把记忆块拼进 system 上下文（v0.0.112 单文档注入）",
             repo.contains("MemoryPrompts.injectDocument(memoryText())")
         )
-        // 放在题目上下文之前：越一般的背景越靠前，模型读起来层次才对
-        val memoryAt = repo.indexOf("MemoryPrompts.injectDocument")
-        val questionAt = repo.indexOf("append(buildQuestionContext(questionId).orEmpty())")
-        assertTrue(memoryAt in 1 until questionAt)
+        assertTrue(
+            "记忆必须作为 ChatSystemContext 的第一个块传入",
+            repo.contains("memoryBlock = MemoryPrompts.injectDocument(memoryText())")
+        )
+        // 放在题目上下文之前：越一般的背景越靠前，模型读起来层次才对。
+        // 顺序由纯函数 ChatSystemContext.build 保证，行为断言而不是源码位置断言。
+        val merged = ChatSystemContext.build(
+            memoryBlock = "【长期记忆】用户偏好简洁",
+            questionContext = "【题干】1+1=?",
+            toolInstruction = "",
+            extraContext = ""
+        )
+        assertTrue(merged.startsWith("【长期记忆】"))
+        assertTrue(merged.indexOf("【长期记忆】") < merged.indexOf("【题干】"))
     }
 
     @Test

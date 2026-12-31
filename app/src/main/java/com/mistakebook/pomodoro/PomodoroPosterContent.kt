@@ -9,7 +9,7 @@ import java.util.Locale
 /**
  * 番茄钟「今日打卡」海报内容（**纯逻辑，可 JVM 单测**）。
  *
- * 与单词打卡海报共用同一套渲染与生图流水线（见 `com.mistakebook.poster`），
+ * 与单词打卡海报共用同一套本地渲染代码（见 `com.mistakebook.poster`），
  * 只是数据口径不同：这里讲的是**专注**，不是**背单词**。
  *
  * 口径说明：

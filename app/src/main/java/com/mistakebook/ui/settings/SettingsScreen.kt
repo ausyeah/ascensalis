@@ -165,7 +165,7 @@ fun SettingsScreen(
             // 3 选 1 定大类 → 类内再选分组。
             //
             // 分类与分组映射（一项不丢，v0.0.124 重组）：
-            //   AI 与识别: MinerU、大模型、生图渠道、联网搜索
+            //   AI 与识别: MinerU、大模型、联网搜索
             //   学习: 学习工具（资料库/成就墙）、背单词、番茄钟、复习提醒、
             //     打印默认——背单词与番茄钟从「学习工具」里拆出来独立成组，
             //     用户点名「功能很多但不好找」，一级分组名直接可见才好找
@@ -189,10 +189,6 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(spacing.md))
                     ReasoningEffortSection(state = state, viewModel = viewModel)
-                }
-
-                CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_image_gen), nested = true) {
-                    ImageProfilesSection(state = state, viewModel = viewModel)
                 }
 
                 CollapsibleSettingsGroup(title = stringResource(R.string.settings_group_websearch), nested = true) {

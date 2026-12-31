@@ -34,6 +34,22 @@ class AutoScrollCoordinator {
         internal set
 
     /**
+     * 发送 / 点「回到底部」之后的**跟随锁**。
+     *
+     * 背景（v0.0.160 真机日志）：新消息插入的过渡帧里，index 0 还挂在视口下方
+     * （gap = -148），旧的最新一条（index 1）仍贴底（offset = 0）。位置驱动
+     * 会把这个过渡帧误判成「用户滚走了」并 pause；下一帧 gap 回到 0，但
+     * snapshotFlow 只在值变化时发帧，恢复判据要求的「连续两帧」永远等不到，
+     * 于是发送之后一直是不跟随：流式预览被冻结、回到底部按钮常驻。
+     *
+     * 锁的语义：**发送和点回到底部是用户明确要看最新**，此后只有用户
+     * 真正触摸列表（[onPointerDown]）才允许位置驱动重新判定离开底部。
+     * 布局过渡、键盘 inset、流式内容增长都不能把跟随关掉。
+     */
+    var followLocked by mutableStateOf(false)
+        private set
+
+    /**
      * 本 App 自己发起的滚动（回底动画）进行中。
      *
      * 这段时间里位置驱动那一路**不得**把状态改成「不跟随」——
@@ -64,6 +80,7 @@ class AutoScrollCoordinator {
 
     /** 用户手指接触屏幕（或已滚离底部）：交出滚动权。 */
     fun pause() {
+        followLocked = false
         following = false
         showJumpButton = true
     }
@@ -72,6 +89,12 @@ class AutoScrollCoordinator {
     fun resume() {
         following = true
         showJumpButton = false
+    }
+
+    /** 发送 / 回到底部后锁定跟随，直到用户主动触摸列表。 */
+    fun lockFollow() {
+        followLocked = true
+        resume()
     }
 
     /**
@@ -93,6 +116,7 @@ class AutoScrollCoordinator {
 
     /** 按下：立刻交出滚动权。 */
     fun onPointerDown() {
+        followLocked = false
         pointerDown = true
         pause()
     }
@@ -111,7 +135,7 @@ class AutoScrollCoordinator {
                 programmaticScroll = false
             }
         }
-        resume()
+        lockFollow()
     }
 }
 
@@ -216,7 +240,14 @@ internal class BottomFollowStateMachine(
 @Composable
 fun rememberAutoScrollEffect(
     state: LazyListState,
-    latestItemKey: Long?
+    latestItemKey: Long?,
+    /**
+     * 用户主动发送计数器（v0.0.160）：每 +1 表示「用户发了新消息」。
+     *
+     * 与 [latestItemKey] 分开：发送那一刻最新一条还是上一轮的回答，
+     * 消息 id 没变；只有这个计数器能区分「用户发送」与「普通重组」。
+     */
+    sendEpoch: Long = 0L
 ): AutoScrollCoordinator {
     // 手指按下/抬起的钩子在 [AutoScrollCoordinator.onPointerDown/Up]，
     // 由列表的 pointerInput 直接调用（见 ChatMessageList）。
@@ -285,9 +316,25 @@ fun rememberAutoScrollEffect(
             if (draggedNow || coordinator.pointerDown || coordinator.programmaticScroll) {
                 return@collect
             }
+            // 发送 / 点回到底部后的锁定区间：别让插入过渡帧或键盘 inset 把刚
+            // 恢复的跟随打回去。退出锁只能靠用户真正触摸列表（onPointerDown）。
+            if (coordinator.followLocked) {
+                coordinator.resume()
+                return@collect
+            }
+            val previousNewestKey = lastNewestKey
             // index 0 在场才更新记忆；瞬态期间 index 0 是不可见的，记忆保持原值
             if (newestKey != null) lastNewestKey = newestKey
             val info = state.layoutInfo
+            // 新消息刚插入、index 0 还挂在视口下方（offset 为负），而旧的最新一条
+            // （现在的 index 1）仍贴底 offset = 0——这是插入瞬态，不是用户滚走。
+            // 真机日志：这一帧 gap=-148，若按普通 gap 处理会立刻 pause；随后
+            // gap 回到 0 只剩一次发射，状态机的「连续两帧」永远等不到，跟随
+            // 就永久卡死在 false（流式预览冻结、回底按钮常驻）。
+            if (gap != null && isVisibleNewestInsertionTransient(info, newestKey, previousNewestKey)) {
+                coordinator.resume()
+                return@collect
+            }
             if (gap == null) {
                 val bottomMostKey = info.visibleItemsInfo.firstOrNull()?.key
                 val transient = isInsertionTransient(
@@ -342,6 +389,42 @@ fun rememberAutoScrollEffect(
             state.animateScrollToItem(0)
         } finally {
             coordinator.programmaticScroll = false
+        }
+    }
+
+    // ③b 用户主动发送 → **无条件**回到底部并恢复跟随。
+    //
+    //    旧实现只在「本来就在底部」时才跟随新消息；用户翻到历史里再发消息，
+    //    回复在底部生长，他却停在半空——本次需求明确要求：下一次发送必须
+    //    回到最新。这里不看手势、不看位置，也不等布局：点击当帧先滚一次，
+    //    新消息插入后 path ③ 会接着把最终位置钉住。
+    LaunchedEffect(sendEpoch) {
+        if (sendEpoch <= 0L) return@LaunchedEffect
+        // 发送是用户明确「我要看最新」：除了滚到底，还要把跟随锁打开——
+        // 插入过渡帧/键盘 inset 的任何抖动都不许把刚恢复的跟随打回去。
+        // 只有用户再次触摸列表时锁才会释放（见 onPointerDown）。
+        coordinator.lockFollow()
+        coordinator.programmaticScroll = true
+        try {
+            withFrameNanos { }
+            if (state.layoutInfo.totalItemsCount > 0) state.scrollToItem(0)
+        } finally {
+            coordinator.programmaticScroll = false
+        }
+    }
+
+    // ③c 键盘弹出/收起、旋转、分屏：视口尺寸一变，贴底状态就可能失准。
+    //    只要仍在跟随，就重新钉到最新一条；用户已经翻到历史里时不打扰。
+    LaunchedEffect(state) {
+        var lastViewport = state.layoutInfo.viewportSize
+        snapshotFlow { state.layoutInfo.viewportSize }.collect { size ->
+            if (size != lastViewport) {
+                lastViewport = size
+                if (coordinator.following) {
+                    withFrameNanos { }
+                    if (state.layoutInfo.totalItemsCount > 0) state.scrollToItem(0)
+                }
+            }
         }
     }
 
@@ -765,6 +848,31 @@ internal fun isInsertionTransient(
     bottomMostFlush: Boolean,
     lastNewestKey: Any?
 ): Boolean = bottomMostFlush && bottomMostKey != null && bottomMostKey == lastNewestKey
+
+/**
+ * 「新消息已经作为 index 0 进入布局，但还在视口下方」的插入瞬态。
+ *
+ * 与 [isInsertionTransient] 的 `gap == null` 版本互补：新 item 偶尔会以
+ * `offset < 0` 的形态出现在 `visibleItemsInfo` 里（真机日志实测 -148），
+ * 此时 [newestGapOf] 返回负值而不是 null，不能落进 null 分支。
+ * 判据必须同时满足：
+ * - index 0 是**新**的一条（key 与上一个最新不同）；
+ * - index 1 仍是**上一个**最新一条，且 offset = 0（贴底未动）；
+ * - index 0 的 offset < 0（还在视口下方）。
+ *
+ * 用户主动上滑时，index 1 的 offset 会变大（被顶上去），不会保持 0，
+ * 因此不会误判成插入瞬态。
+ */
+internal fun isVisibleNewestInsertionTransient(
+    info: LazyListLayoutInfo,
+    newestKey: Any?,
+    previousNewestKey: Any?
+): Boolean {
+    if (newestKey == null || previousNewestKey == null || newestKey == previousNewestKey) return false
+    val newest = info.visibleItemsInfo.firstOrNull { it.index == 0 } ?: return false
+    val second = info.visibleItemsInfo.firstOrNull { it.index == 1 } ?: return false
+    return newest.offset < 0 && second.offset == 0 && second.key == previousNewestKey
+}
 
 /**
  * 最底部可见 item 是否仍**贴在视口底边**。

@@ -89,8 +89,6 @@ class SettingsStore(context: Context) {
         val activeId = prefs[KEY_ACTIVE_PROFILE]
             ?.takeIf { storedId -> profiles.any { it.id == storedId } }
             ?: profiles.firstOrNull()?.id
-        val imageProfiles = loadImageProfiles()
-        val activeImageId = prefs[KEY_ACTIVE_IMAGE_PROFILE] ?: imageProfiles.firstOrNull()?.id
         val legacyMineruKey = readSecure(SECURE_MINERU_KEY).ifBlank {
             if (BuildConfigKeys.isPlaceholder(BuildConfig.MINERU_API_KEY)) "" else BuildConfig.MINERU_API_KEY
         }
@@ -105,8 +103,6 @@ class SettingsStore(context: Context) {
             activeOcrProfileId = activeOcrId,
             llmProfiles = profiles,
             activeProfileId = activeId,
-            imageProfiles = imageProfiles,
-            activeImageProfileId = activeImageId,
             themeMode = ThemeMode.fromKey(prefs[KEY_THEME_MODE]),
             accentTone = AccentTone.fromKey(prefs[KEY_ACCENT_TONE]),
             // 三个外观旋钮都是新增键：老用户库里没有，fromKey 一律回默认，
@@ -245,38 +241,9 @@ class SettingsStore(context: Context) {
     suspend fun setActiveOcrProfileId(id: String?) =
         setActiveIdByKey(KEY_ACTIVE_OCR_PROFILE, id)
 
-    // ===== 生图渠道（多套，可切换；同 LlmProfile 体系，字段更少） =====
-
-    /**
-     * 生图渠道**没有 buildConfig 预填兜底**——生图渠道没有任何默认值可填
-     * （公开包不预置任何密钥），存量为空就是空，各功能按「未配置」给出友好提示。
-     */
-    private fun loadImageProfiles(): List<ImageProfile> =
-        loadProfileList(SECURE_IMAGE_PROFILES)
-
-    fun saveImageProfiles(profiles: List<ImageProfile>) {
-        writeProfileList(SECURE_IMAGE_PROFILES, profiles)
-        secureVersion.value += 1
-    }
-
-    suspend fun upsertImageProfile(profile: ImageProfile) {
-        upsertProfileInternal(KEY_ACTIVE_IMAGE_PROFILE, profile,
-            load = { loadImageProfiles() },
-            save = { saveImageProfiles(it) })
-    }
-
-    suspend fun deleteImageProfile(id: String) {
-        deleteProfileInternal(KEY_ACTIVE_IMAGE_PROFILE, id,
-            load = { loadImageProfiles() },
-            save = { saveImageProfiles(it) })
-    }
-
-    suspend fun setActiveImageProfileId(id: String?) =
-        setActiveIdByKey(KEY_ACTIVE_IMAGE_PROFILE, id)
-
     // ===== 多套 Provider 配置的通用存取（v0.0.63 收敛） =====
     //
-    // LLM 接入 / 生图渠道 / MinerU 三套配置的存储逻辑完全同构，差异只在
+    // LLM 接入 / MinerU 两类配置的存储逻辑完全同构，差异只在
     // 序列化类型与存储键。此前每套 5 个方法逐字复制三份（约 180 行），
     // 改一处漏两处是这类复制的必然结局——收敛为下面四个泛型方法，
     // 上面的公共 API 全部保留（调用方零改动）。
@@ -682,6 +649,14 @@ class SettingsStore(context: Context) {
         const val SECURE_MINERU_KEY = "mineru_api_key"
 
         const val SECURE_LLM_PROFILES = "llm_profiles_json"
+
+        /**
+         * 旧「生图渠道」密文键（v0.0.159 及以前）。
+         *
+         * 生图能力已移除：该键**不再读取、不再写入**，只为升级说明留档。
+         * 旧用户的这段密文会原样留在 EncryptedSharedPreferences 里，
+         * 不会造成崩溃，也不会再被任何功能使用。
+         */
         const val SECURE_IMAGE_PROFILES = "image_profiles_json"
         const val SECURE_OCR_PROFILES = "ocr_profiles_json"
         val KEY_ACTIVE_OCR_PROFILE = stringPreferencesKey("active_ocr_profile_id")
@@ -749,6 +724,8 @@ class SettingsStore(context: Context) {
         // 500 对「雅思/托福刷词」也够用，再高就不是目标是许愿了。
         const val MAX_WORDBOOK_DAILY_GOAL = 500
         val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_llm_profile")
+
+        /** 旧「激活的生图渠道」键：与 [SECURE_IMAGE_PROFILES] 一同废弃，不再读取/写入。 */
         val KEY_ACTIVE_IMAGE_PROFILE = stringPreferencesKey("active_image_profile")
         val KEY_HOME_QUESTION_ORDER = stringPreferencesKey("home_question_order")
     }

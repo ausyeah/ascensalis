@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.Typeface
 
 /**
@@ -22,12 +21,6 @@ import android.graphics.Typeface
  * 海报是要发出去给人看的（微信 / 小红书）。跟主题走的话，
  * 深色模式下会画出一张黑底海报——在别人的浅色聊天流里是一块突兀的
  * 黑方块。所以固定用纸色底 + 靛蓝主色，任何主题下观感一致。
- *
- * ## 背景图模式（v0.0.49）
- *
- * [background] 非空时：先把背景图**等比铺满**画上去，再叠一层半透明
- * 纸色蒙版（保证文字可读），最后画文字。文字仍然是本地画的——
- * 中文不会像生图模型那样写错。
  */
 object PosterRenderer {
 
@@ -43,21 +36,11 @@ object PosterRenderer {
     private val OK_COLOR = Color.parseColor("#087F5B")
     private val BAND_TEXT_COLOR = Color.parseColor("#CCFFFFFF")
 
-    /**
-     * 渲染一张 1080×1620 海报。
-     *
-     * @param background 背景图（生图模型出的）。为空时用纯纸色底。
-     */
-    fun render(content: PosterContent, background: Bitmap? = null): Bitmap {
+    /** 渲染一张 1080×1620 海报（纯本地纸色底）。 */
+    fun render(content: PosterContent): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BG_COLOR)
-
-        if (background != null) {
-            drawBackground(canvas, background)
-            // 半透明蒙版：背景图再好看，文字也得读得清。
-            canvas.drawColor(Color.argb(150, 246, 244, 238))
-        }
 
         val sans = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -121,24 +104,6 @@ object PosterRenderer {
             strokePaint(4f, LINE_COLOR)
         )
         return bitmap
-    }
-
-    /** 背景图等比**铺满**（center-crop），不留黑边也不拉伸变形。 */
-    private fun drawBackground(canvas: Canvas, background: Bitmap) {
-        val scale = maxOf(
-            WIDTH.toFloat() / background.width,
-            HEIGHT.toFloat() / background.height
-        )
-        val scaledW = background.width * scale
-        val scaledH = background.height * scale
-        val left = (WIDTH - scaledW) / 2f
-        val top = (HEIGHT - scaledH) / 2f
-        canvas.drawBitmap(
-            background,
-            Rect(0, 0, background.width, background.height),
-            Rect(left.toInt(), top.toInt(), (left + scaledW).toInt(), (top + scaledH).toInt()),
-            fillPaint(Color.WHITE)
-        )
     }
 
     /** 一行「标签 + 数值 + 单位」：标签与单位小字，数值大字。 */

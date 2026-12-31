@@ -213,8 +213,12 @@ internal class MineruFlowFixture {
     val settingsStore = mockk<com.mistakebook.data.prefs.SettingsStore>()
 
     fun close() {
-        if (root.exists()) {
-            root.walkBottomUp().onEnter { it.exists() }.filter { it.exists() }.forEach { it.delete() }
+        // Windows 上临时目录可能在清理瞬间被 Defender/存储感知短暂锁定，
+        // File.walkBottomUp() 会因 rootDir 属性读取失败直接抛 AssertionError。
+        // 测试清理不应因此让用例失败：失败就留给系统临时目录清理。
+        runCatching {
+            root.listFiles()?.forEach { it.deleteRecursively() }
+            root.delete()
         }
     }
 }

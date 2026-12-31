@@ -372,3 +372,56 @@
    - 解析器扩展多项式、分数、隐式乘法、幂、科学计数、Unicode 运算符、三角/反三角/双曲函数、绝对值、根式、对数、指数与取整/符号函数；不使用 `eval` 或任意代码执行。
    - 输入限制为 512 字符、64 层嵌套；未知函数、参数错误、语法错误与控制字符给出可操作的中文提示。
    - 采样仍统一处理非有限值和极点断线；画布外线段改用 Liang–Barsky 裁剪，配合内容 inset、等比视口与 `clipToBounds`，不再把窗口外点夹到边缘制造水平色带。
+
+## AI 生图移除、函数绘图工具化与聊天交互修复 (2026-12-30)
+
+### 背景与痛点
+
+AI 生图链路横跨设置、聊天工具、背单词场景图、题目辅助图、打卡海报背景与导出，维护面大且常与「精确画图/题目原图」混淆；同时左侧快捷动作过多、作文批改重复入口、发送后不自动回底、输入栏按钮笨重，以及右滑看题图后左滑误触门户翻页。
+
+### 决策内容
+
+1. **AI 生图彻底移除，但不动图片能力**
+   - 删除 `ImageGenClient`、生图 DTO/工具/提示词、生图渠道设置与 profile、背单词场景图与磁盘缓存、题目辅助图、海报背景与 `PosterImageService`/Worker/监控、Anki CSV 导出及对应测试。
+   - **保留**：聊天附件上传、拍照/相册、图片理解（多模态识图）、MinerU OCR、题目原图查看、普通 SVG/图片消息渲染、LegacyImageRefs 旧消息兼容。
+   - 旧加密偏好键 `image_profiles_json` 与 `active_image_profile` **保留但不读取、不写入**，升级用户不会因旧数据崩溃；Room 表结构不变。
+   - 打卡海报保留，改为纯本地 Canvas 渲染，不再接受生图背景。
+2. **函数绘图改为聊天模型工具，不再有独立入口**
+   - 删除 `Routes.PLOTTER` / `PLOTTER_PATTERN`、抽屉 `onOpenPlotPicker` 与手动 `ChatTool.PLOT` 分支；独立函数计算器页面不再可达。
+   - `PlotTools.plot_function` 工具保留并接入 `ChatGenerationService` 工具循环：模型传 `expressions` / `x_min` / `x_max` / `y_min` / `y_max` / `title`，App 用 `ExpressionEvaluator`、`FunctionSampler`、`CurveSampler` 精确采样并生成 SVG，内联进回答气泡。
+   - 显函数、隐函数、极坐标、多曲线、非法表达式中文错误、渐近线断线与画布边界裁剪继续由现有数学层保证；`PlotToolsTest`、`FunctionPlotterTest`、`PlotCurveTest` 覆盖参数解析、契约与错误。
+3. **快捷动作收敛为三项，作文并入题目批改**
+   - `ChatTool` 只保留 `PHOTO`、`TRANSLATE`、`GRADE`；删除 `ESSAY`、`DIAGRAM`、`PLOT`、`manual` 字段与相关文案/状态。
+   - `ChatToolPrompts.GRADE` 同时覆盖普通题目与英语作文：作文按用户第一张照片里的题目要求评分，输出总分、内容/语言/结构三维小分、逐条扣分依据、至少三条改进建议与升级范文；`GradingContractTest` 钉住这些要求不丢失。
+4. **发送后自动回底**
+   - `ChatUiState.sendEpoch` 每次用户成功通过校验并发送时 +1；`ChatScreen` 把它接入 `rememberAutoScrollEffect`。
+   - `LaunchedEffect(sendEpoch)` 无条件 `scrollToItem(0)` 并 `lockFollow()`（resume + 跟随锁），不受用户之前是否上翻影响；`viewportSize` 变化（键盘/旋转/分屏）在跟随态下重新贴底；用户主动上翻时仍由原位置状态机暂停跟随。
+   - **真机根因（2026-12-31 追加）**：新消息插入过渡帧里 index 0 还挂在视口下方（实测 `offset = -148`），旧的最新一条（index 1）仍贴底（`offset = 0`），位置驱动会误判为「用户滚走」并 `pause()`；随后 `gap` 回到 0，但 `snapshotFlow` 只在值变化时发帧，恢复判据要求的「连续两帧」永远等不到，发送后的跟随永久卡死在 false（流式预览被冻结、回底按钮常驻）。
+   - 修复：新增「可见新消息插入瞬态」判定（index 0 为新 key 且 offset < 0、index 1 仍是上一个最新且 offset = 0）；发送与点「回到底部」设置跟随锁，只有用户真正触摸列表（`onPointerDown`）才释放。布局过渡、键盘 inset、流式增长都不能把刚打开的跟随关掉。
+   - `ChatSendScrollContractTest` 与 `AutoScrollCoordinatorTest` 钉住 ViewModel、Screen、Coordinator 三段链路；长对话发送与流式跟随由模拟器冒烟验证（本机无 MuMu，见第 10 条）。
+5. **输入栏发送/停止按钮缩小并保留触控**
+   - 视觉按钮 36dp、图标 20dp；真实触控由外层 48dp `clickable(role = Role.Button)` 承担（不是只做 48dp 布局盒），输入框与操作条之间增加 `spacing.sm` 间距，避免紧贴。
+   - Paparazzi 覆盖空闲/可发送/生成中停止 × 窄屏 720px × 正常/1.3 倍字号共 6 张，目检无遮挡或溢出。
+6. **临时对话图标改虚线气泡**
+   - 新增 `ic_temp_chat_bubble.xml`：48 视口、strokeWidth 6、多段虚线路径带尾巴；顶栏与临时对话横幅共用，保留 `contentDescription` 与 24dp/统一 tint。
+   - `ChatTopBarIconStyleTest` 钉住多段 path、线宽 6、同色同尺寸与旧图标不再出现。
+7. **右滑预览层消费横向手势**
+   - 真机根因（2026-12-31 定位）：`SwipeActionBlock` 使用 `clickable(enabled = false)`；禁用时仍保留 pointerInput 命中节点，作为透明层压在原题预览图上层，图片区起手的左滑被它吃掉后冒泡到门户 `HorizontalPager`，于是跳到背单词。
+   - 修复：`SwipeReveal.kt` 在禁用时不挂 `clickable`（`if (enabled) Modifier.clickable(...) else Modifier`），从源头移除命中层；同时保留预览层自身的 `pointerInput(previewing, imageRevealPx)` 作为第二道保险：`awaitEachGesture` 累计位移，`shouldClaimCardSwipe` 判定横向占优后 `consume()`，松手 `accX < 0` 只 `close()`，纵向占优让列表滚动。
+   - 三处 SwipeReveal 保持各自独立协调器；`HomeScreenSwipeClaimTest` 增加源码契约，模拟器补手势复现步骤。
+8. **Anki 导出删除**
+   - 删除 `AnkiCsvBuilder` 与测试、统计弹窗导出按钮/消息/状态；A4 PDF、HTML、备份 ZIP 导出不变。
+9. **体积与资源（2026-12-31 二次复核：release 同类型对比）**
+   - 同构建类型对比：v0.0.159 正式 release APK 41,287,826 bytes → 当前默认 release（未启用 R8，仅资源无损优化）**34,970,632 bytes**，−6,317,194 bytes（−15.30%），满足“当前 release 小于 41,287,826 bytes”；debug 证书签名后的同压缩 release 为 35,026,319 bytes（−15.17%）。
+   - 压缩条目分解（official → final）：`res/` 22,923,446 → 16,829,866（−6,093,580）；`classes*.dex` 16,115,006 → 15,930,833（−184,173，含删除 `coil-svg` 及其传递依赖 `androidsvg`/`gson`）；`resources.arsc` 1,048,016 → 1,016,832（−31,184）；`assets/` 743,011 → 743,303（+292）；`lib/` 192,500 不变。
+   - 资源做法：102 张品牌图（100 枚 `badge_*.png` + `brand_emblem_dark/light.png`）转 **lossless WebP**（effort 6，alpha>0 像素逐像素 RGBA 一致，仅全透明像素 RGB 不同），源文件 25,411,736 → 16,147,966 bytes（−9,263,770，−36.5%）；同名换扩展名，`R.drawable.*` 引用零改动。删除已无引用的 `ic_temp_chat.xml` 与 `ic_new_chat.xml`，新增 `ic_temp_chat_bubble.xml`。
+   - 上机 debug APK：clean 构建 43,820,171 bytes（debug 含 19 个 dex 与调试开销，不作为与正式 release 的体积对比）。注意增量打包会在 `resources.arsc` 后留下零填充洞，交付前必须 `clean assembleDebug`。
+   - R8 仍为 `-PenforceR8=true` 本地 probe（默认关闭），未切换默认；R8 的收益与风险未在本轮重新验证，全量回归未覆盖前不建议启用。
+   - 当前 release 主要体积来源（压缩/未压缩）：`classes*.dex` 15,930,833 / 56,079,292、`res/` 16,829,866 / 16,923,600（102 张 WebP 徽章占绝大部分）、`resources.arsc` 1,016,832、`assets/` 743,303 / 2,207,041、`lib/` 192,500；`assets/` 为词典数据等必需内容，无新增依赖、不改版本号。
+10. **验证环境说明（2026-12-31）**
+    - 本机 `C:\Program Files\Netease\MuMu\nx_main` 不存在，注册表、开始菜单与 16384/7555 端口均无 MuMu 痕迹；本次冒烟使用机器上已有的 `ascensalis_api35`（headless，800×1600）完成。MuMu 仍是项目规定的正式验收模拟器，本偏差需在具备 MuMu 的环境复验。
+11. **独立验收修复（2026-12-31）**
+    - `ChatGenerationService` 的落库节流改用 `ChatMessageFlusher` 维护「已持久化正文/思考」快照：工具调用注入的 SVG 不经过流式 delta 也会被判脏，`NonCancellable` 最终 flush 必写；补 JVM 真实仓储状态测试与仪器化 Room 关闭重开测试。
+    - 删除旧 `ChatPrompts.GRADING_INSTRUCTION` 与 `buildContext(gradingInstruction)` 参数；批改最终规则只由 `ChatToolPrompts.GRADE` 经 `ChatSystemContext` 拼入，`GradingContractTest` 改为断言最终 system 上下文只有一套规则并包含总分/小分/扣分依据/改进建议。
+    - 单轮工具调用按 `name+arguments` 去重，总数上限 8、`plot_function` 上限 4；`ToolLoopPolicyTest` 覆盖重复、超限与绘图限次。
+    - 删除 `GraphingCalculatorScreen` 及其独占的编辑器/画布 Paparazzi 测试、golden 与 `plotter_*` 文案；保留 `PlotViewport` 几何与 `plot_function` 所需 `FunctionPlotter`/`FunctionSampler`/`CurveSampler` 渲染层。

@@ -295,4 +295,71 @@ class AutoScrollCoordinatorTest {
             newestKeyOf(layoutInfo(listOf(Triple(3, "m3", 0), Triple(4, "m4", 138))))
         )
     }
+
+    // ---- v0.0.160：发送后卡死不跟随的两个真机根因 ----
+
+    /**
+     * 新消息以 index 0 但 offset 为负的形态出现在可见集里（真机日志 -148），
+     * 上一个最新一条（index 1）仍贴底 offset = 0 → 必须识别为插入瞬态。
+     */
+    @Test
+    fun visibleNewestInsertionTransientDetected() {
+        val info = layoutInfo(
+            listOf(
+                Triple(0, "m2", -148),
+                Triple(1, "m1", 0),
+                Triple(2, "m0", 145)
+            )
+        )
+        assertTrue(isVisibleNewestInsertionTransient(info, newestKey = "m2", previousNewestKey = "m1"))
+    }
+
+    /** 用户主动上滑时，index 1 会被顶上去（offset != 0），不能误判成插入瞬态。 */
+    @Test
+    fun userScrollIsNotVisibleNewestInsertionTransient() {
+        val info = layoutInfo(
+            listOf(
+                Triple(0, "m2", -100),
+                Triple(1, "m1", 38)
+            )
+        )
+        assertFalse(isVisibleNewestInsertionTransient(info, newestKey = "m2", previousNewestKey = "m1"))
+    }
+
+    /** key 没变（同一条消息长高）时不是插入瞬态。 */
+    @Test
+    fun sameNewestKeyIsNotVisibleNewestInsertionTransient() {
+        val info = layoutInfo(
+            listOf(
+                Triple(0, "m2", -40),
+                Triple(1, "m1", 0)
+            )
+        )
+        assertFalse(isVisibleNewestInsertionTransient(info, newestKey = "m2", previousNewestKey = "m2"))
+    }
+
+    /**
+     * 发送后的跟随锁：只有用户触摸列表（pause）才能解除；期间 resume/lock
+     * 反复执行也不会把锁丢掉。
+     */
+    @Test
+    fun followLockPersistsUntilUserGesture() {
+        val coordinator = AutoScrollCoordinator()
+        coordinator.pause()
+        assertFalse(coordinator.following)
+
+        coordinator.lockFollow()
+        assertTrue(coordinator.following)
+        assertFalse(coordinator.showJumpButton)
+        assertTrue(coordinator.followLocked)
+
+        // 位置驱动的 resume 不会破坏锁
+        coordinator.resume()
+        assertTrue(coordinator.followLocked)
+
+        // 用户按下列表 → pause 解除锁并显示回底按钮
+        coordinator.onPointerDown()
+        assertFalse(coordinator.followLocked)
+        assertTrue(coordinator.showJumpButton)
+    }
 }

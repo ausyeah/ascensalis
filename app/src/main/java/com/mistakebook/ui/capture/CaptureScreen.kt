@@ -596,8 +596,7 @@ fun CaptureScreen(
             Text(
                 text = stringResource(
                     when {
-                        // 作文批改 / 题目批改都是两段式：先题目再内容，不提示用户会只拍一张
-                        container.pendingTool?.tool == com.mistakebook.ui.chat.ChatTool.ESSAY -> R.string.capture_hint_essay
+                        // 题目批改（含作文）是两段式：先题目/要求再内容，不提示用户会只拍一张
                         container.pendingTool?.tool == com.mistakebook.ui.chat.ChatTool.GRADE -> R.string.capture_hint_grade
                         // 翻译只拍一段文字：提示「支持连拍」会让人以为要拍整页
                         container.pendingTool?.tool == com.mistakebook.ui.chat.ChatTool.TRANSLATE -> R.string.capture_hint_translate

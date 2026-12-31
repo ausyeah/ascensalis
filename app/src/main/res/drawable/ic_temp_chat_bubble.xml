@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  临时对话图标（v0.0.160）：虚线对话气泡。
+
+  与左侧 ic_chat_sidebar 保持同一套线描语言：48 视口、描边 6、圆头圆角；
+  轮廓用一段段短线画成虚线（VectorDrawable 不支持 dashArray，只能手工分段），
+  左下角收出一条小尾巴，语义上就是「一条临时的对话」。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- 上边（虚线）：段间留 ≥7 视口单位。
+         描边 6 + 圆头会让两端各外扩 3：若间距小于 6，两段会直接连成实线，
+         在 24dp 下看起来就是一枚普通气泡。 -->
+    <path
+        android:pathData="M11,9 L16,9 M23,9 L28,9 M35,9 L40,9"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- 右边（虚线）与右下圆角 -->
+    <path
+        android:pathData="M40,12 L40,16 M40,23 L40,28 M40,31 A3,3 0 0 1 37,34"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- 下边（虚线） -->
+    <path
+        android:pathData="M34,34 L29,34 M22,34 L16,34"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- 左下尾巴：从下边收出一个小三角 -->
+    <path
+        android:pathData="M13,34 L10,40 L7,34"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- 左边（虚线）与左上圆角 -->
+    <path
+        android:pathData="M8,31 L8,26 M8,19 L8,12 M8,12 A3,3 0 0 1 11,9"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

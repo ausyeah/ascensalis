@@ -156,6 +156,70 @@ class HomeScreenSwipeSettleTest {
         )
     }
 
+    @Test
+    fun `右滑预览层自己消费横向手势且左滑只收起`() {
+        val src = readSource("src/main/java/com/mistakebook/ui/home/HomeScreen.kt")
+        val previewLayer = src
+            .substringAfter(".pointerInput(previewing, imageRevealPx)")
+            .substringBefore(".clickable(enabled = previewing)")
+        assertTrue(
+            "预览层必须自己挂手势（否则图片区起手的左滑会冒泡给门户 Pager）",
+            previewLayer.contains("awaitEachGesture")
+        )
+        assertTrue(
+            "是否认领用与卡片相同的方向判定",
+            previewLayer.contains("shouldClaimCardSwipe(accX, accY)")
+        )
+        assertTrue(
+            "认领后必须 consume，事件不能再传给底部导航/Pager",
+            previewLayer.contains("change.consume()")
+        )
+        assertTrue(
+            "左滑松手只收起预览",
+            previewLayer.contains("if (claimed && accX < 0f) close()")
+        )
+        assertFalse(
+            "预览层绝不允许直接切页",
+            previewLayer.contains("pagerState") || previewLayer.contains("scrollToPage")
+        )
+    }
+
+    @Test
+    fun `三处 SwipeReveal 各自持有独立协调器`() {
+        // 错题卡、对话历史、已归档内容三处左滑共用同一套几何/弹簧，但
+        // 协调器必须是各自的 remember，不能做成全局单例——否则一处滑开
+        // 会把另一处也标记成 revealed。
+        listOf(
+            "src/main/java/com/mistakebook/ui/home/HomeScreen.kt",
+            "src/main/java/com/mistakebook/ui/chat/ChatHistorySheet.kt",
+            "src/main/java/com/mistakebook/ui/settings/ArchivedItemsScreen.kt"
+        ).forEach { path ->
+            val src = readSource(path)
+            assertTrue(
+                "$path 必须用 remember { SwipeRevealCoordinator() }",
+                src.contains("remember { SwipeRevealCoordinator() }")
+            )
+        }
+    }
+
+    @Test
+    fun `禁用态操作块不挂 pointerInput，不能挡住预览层手势`() {
+        // v0.0.160 实测根因：clickable(enabled=false) 仍留下 pointerInput 节点，
+        // 压在原题预览图上，左滑事件被它吃掉后冒泡给门户 Pager → 跳到背单词。
+        val src = readSource("src/main/java/com/mistakebook/ui/common/SwipeReveal.kt")
+        val block = src
+            .substringAfter("internal fun SwipeActionBlock(")
+            .substringBefore("internal fun swipeActionTileShape")
+        assertTrue(
+            "禁用态必须整个摘掉 clickable/pointerInput",
+            block.contains("if (enabled) Modifier.clickable(onClick = onClick) else Modifier")
+        )
+        assertFalse(
+            "不许再写 clickable(enabled = enabled)（禁用态也会参与命中测试）",
+            block.contains(".clickable(enabled = enabled")
+        )
+    }
+
     private fun readSource(path: String): String {
         val candidates = listOf(
             File(path),

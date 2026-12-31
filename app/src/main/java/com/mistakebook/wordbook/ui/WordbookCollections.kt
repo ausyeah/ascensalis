@@ -196,8 +196,7 @@ internal fun WrongBookView(
                         showRemove = state.wrongSubTab == WrongSubTab.WRONG_BOOK,
                         onRemove = { viewModel.removeFromWrongBook(word.word) },
                         onSpeak = { viewModel.speakWord(word.word) },
-                        onToggleFavorite = { viewModel.toggleFavorite(word.word) },
-                        scenePath = viewModel.scenePathFor(word.word, word.meaning)
+                        onToggleFavorite = { viewModel.toggleFavorite(word.word) }
                     )
                 }
             }
@@ -288,14 +287,7 @@ internal fun WordItemCard(
     showRemove: Boolean,
     onRemove: () -> Unit,
     onSpeak: () -> Unit = {},
-    onToggleFavorite: () -> Unit = {},
-    /**
-     * 场景图缩略图路径（已生成过才有值）。
-     *
-     * 错词本列表用它做**视觉锚点**：背单词时那张图比文字更容易被记起来，
-     * 列表里露出 40dp 小图，扫一眼就能把词和场景对上。
-     */
-    scenePath: String? = null
+    onToggleFavorite: () -> Unit = {}
 ) {
     val levelColor = when (progress.level) {
         1 -> PaperLv1
@@ -359,19 +351,6 @@ internal fun WordItemCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-
-            // 场景图缩略图：出过图才占位置（没出过图的词布局不变）。
-            if (scenePath != null) {
-                AsyncImage(
-                    model = scenePath,
-                    contentDescription = stringResource(R.string.wordbook_cd_scene),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                )
-                Spacer(Modifier.width(6.dp))
             }
 
             // 列表里的发音与收藏：单词旁的即点即读/即收藏，

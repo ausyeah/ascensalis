@@ -129,91 +129,6 @@ import com.mistakebook.wordbook.algo.WordbookRules
 import androidx.compose.ui.res.stringResource
 import com.mistakebook.R
 
-/**
- * 单词场景图（F-IMG-1）：三态渲染——生成中 / 已有图 / 未生成。
- *
- * ## 为什么按钮常驻而不是藏在菜单里
- *
- * 场景图是「想看就看」的辅助，不是答题的一部分。常驻一颗按钮，
- * 出过图的词切回来直接显示（磁盘缓存命中），没出过图的给入口。
- *
- * ## 反馈纪律
- *
- * 生成中按钮转 spinner + 「生成中…」：生图是 5~15 秒的操作，
- * 没有任何反馈用户会以为按钮坏了而连点（连点会真的多烧几次额度）。
- */
-@Composable
-internal fun WordSceneImage(
-    state: WordbookUiState,
-    viewModel: WordbookViewModel
-) {
-    Spacer(Modifier.height(8.dp))
-    if (state.sceneImageLoading) {
-        OutlinedButton(
-            onClick = {},
-            enabled = false,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.wordbook_scene_generating))
-        }
-        return
-    }
-    val path = state.sceneImagePath
-    if (path != null) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column {
-                AsyncImage(
-                    model = path,
-                    contentDescription = stringResource(R.string.wordbook_cd_scene),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                )
-                // 展示模型写的场景描述：让用户知道这张图是怎么来的，
-                // 也便于判断「图不对」是 prompt 的问题还是生图模型的问题。
-                if (!state.sceneImagePrompt.isNullOrBlank()) {
-                    Text(
-                        text = state.sceneImagePrompt,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
-        }
-        return
-    }
-    OutlinedButton(
-        onClick = viewModel::generateSceneImage,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(46.dp),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Icon(
-            Icons.Default.Landscape,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.wordbook_scene_chip))
-    }
-}
-
-
 @Composable
 internal fun StudyView(
     state: WordbookUiState,
@@ -934,18 +849,6 @@ internal fun StudyView(
                             }
                         }
                     }
-                }
-            }
-            // 场景图（F-IMG-1）：v0.0.58 反馈「把场景图功能放到最下面啊」。
-            //
-            // 历史来回搬了两次，结论记在这里免得再改：
-            // - 最初在最底部 → 用户说找不到（要滚过题目卡+选项+打分按钮）；
-            // - v0.0.55 上移到题目卡正下方 → 用户说挡住刷题，要求放回最下面。
-            // 现在固定在最底部：题目卡 → 选项 → 打分/前进 → 场景图。
-            // 未生成时只是一颗 46dp 的按钮，滚到底才看到，不占首屏。
-            if (currentWord != null) {
-                item {
-                    WordSceneImage(state = state, viewModel = viewModel)
                 }
             }
         }

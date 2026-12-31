@@ -7,6 +7,7 @@ import com.mistakebook.data.chat.ChatContextAssembler
 import com.mistakebook.data.chat.ChatOcrText
 import com.mistakebook.data.chat.ChatPrompts
 import com.mistakebook.data.chat.ChatRetention
+import com.mistakebook.data.chat.ChatSystemContext
 import com.mistakebook.data.chat.MemoryPrompts
 import com.mistakebook.data.chat.OutgoingMessage
 import com.mistakebook.data.local.ChatDao
@@ -650,13 +651,6 @@ class ChatRepository(
          */
         ocrToolAvailable: Boolean = false,
         /**
-         * 手写过程批改指令（T13）。非空时拼在题目上下文之后——**与题目上下文
-         * 同一条 system 消息**，模型读起来是「这道题 + 按这个方式批」。
-         *
-         * 普通对话传空串：不注入任何额外内容，行为与 v0.0.33 逐字一致。
-         */
-        gradingInstruction: String = "",
-        /**
          * 本轮临时附加的上下文（v0.0.57）：目前用于 @资料库 选中的文件原文。
          *
          * 拼在 system 消息末尾，**不落库、不进用户气泡**——下一轮自然消失。
@@ -664,43 +658,16 @@ class ChatRepository(
          */
         extraContext: String = ""
     ): AssembledContext {
-        val systemContext = buildString {
-            // 长期记忆放最前（v0.0.108）：它是最一般的背景，题目上下文与功能指令
-            // 都要压在它上面——越具体的内容越靠后，模型读起来层次才是对的。
-            val memoryBlock = MemoryPrompts.injectDocument(memoryText())
-            if (memoryBlock.isNotBlank()) append(memoryBlock)
-            if (questionId != null) {
-                if (isNotBlank()) append("\n\n")
-                append(buildQuestionContext(questionId).orEmpty())
-            }
-            // 功能入口的隐藏指令（v0.0.99）：拍题讲解 / 英语翻译 / 作文批改 /
-            // 绘图生图等各个功能的规则。
-            //
-            // 必须在这里显式拼进去——assemble() 会把历史里的 SYSTEM 消息滤掉，
-            // injected 的行也查不到，指令光躺在库里是到不了模型的。
-            val toolInstruction = chatDao.findInjectedToolInstruction(sessionId)?.content.orEmpty()
-            if (toolInstruction.isNotBlank()) {
-                if (isNotBlank()) append("\n\n")
-                append(toolInstruction)
-            }
-            if (gradingInstruction.isNotBlank()) {
-                if (isNotBlank()) append("\n\n")
-                append(gradingInstruction)
-            }
-            // 本轮临时资料（@资料库 选中的文件原文，v0.0.57）。
-            //
-            // 以前这段内容是**直接拼进用户消息正文**的：气泡里糊一大段
-            // 资料原文（用户反馈「发 docx 直接把文字倒进气泡里」），
-            // 而且下一轮还留在历史里重复占上下文。现在改走 system 侧：
-            // 只影响本轮请求，气泡里仍是用户真正打的那句话。
-            //
-            // 放 system 而不是 user：资料是「参考资料」，模型应把它当成
-            // 背景知识而不是用户说的话；这也避免模型模仿资料里的语气作答。
-            if (extraContext.isNotBlank()) {
-                if (isNotBlank()) append("\n\n")
-                append(extraContext)
-            }
-        }
+        // 功能入口的隐藏指令（v0.0.99）：拍题讲解 / 英语翻译 / 题目批改
+        // （含作文）等各个功能的规则。必须在这里显式拼进去——assemble()
+        // 会把历史里的 SYSTEM 消息滤掉，injected 的行也查不到，指令光躺在
+        // 库里是到不了模型的。批改只认会话里这一份最终指令，不再叠加旧提示词。
+        val systemContext = ChatSystemContext.build(
+            memoryBlock = MemoryPrompts.injectDocument(memoryText()),
+            questionContext = questionId?.let { buildQuestionContext(it) },
+            toolInstruction = chatDao.findInjectedToolInstruction(sessionId)?.content.orEmpty(),
+            extraContext = extraContext
+        )
         // 失败的、取消的消息**都保留**：它们的内容是有效的对话上下文。
         // 整条剔除会让模型看到「用户问了什么」却看不到「已经答到哪」，
         // 于是换个说法把同一段重讲一遍。

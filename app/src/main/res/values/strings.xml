@@ -350,16 +350,6 @@
     <string name="settings_search_deepseek_steps">申请步骤：打开 DeepSeek 开放平台，登录后进入 API Keys，创建密钥并复制；这里的 Key 仅用于官方搜索服务。</string>
     <string name="settings_search_tavily_steps">申请步骤：打开 Tavily 官网，使用邮箱注册并验证，在首页控制台创建 API Key 并复制。</string>
 
-    <!-- 生图渠道（v0.0.45） -->
-    <string name="settings_image_profiles">生图设置</string>
-    <string name="settings_image_profiles_desc">单词场景图、详情页辅助图都通过这里配置的渠道生成。各家生图 API 请求体差异大：留空请求体模板时走内置默认格式，不兼容时按 API 文档贴一份模板自行适配。</string>
-    <string name="settings_add_image_profile">新增生图渠道</string>
-    <string name="settings_image_profile_name">渠道名称</string>
-    <string name="settings_image_profile_model">模型 / 引擎名</string>
-    <string name="settings_image_profile_template">请求体模板（可选）</string>
-    <string name="settings_image_profile_template_hint">占位符：{prompt} 提示词、{width} 宽、{height} 高。写在引号内，如 {"model":"xxx","prompt":"{prompt}","n":1,"size":"{width}x{height}"}。留空走内置默认格式。</string>
-    <string name="settings_image_profile_delete">删除该渠道</string>
-    <string name="settings_hint_image_key">尚未配置生图渠道。配好地址、Key 与模型名后，单词卡与详情页的图片功能即可使用。</string>
     <string name="settings_save">保存</string>
 
     <string name="settings_active_profile">当前使用</string>
@@ -480,13 +470,6 @@
     <string name="edit_subject_manual_hint">例如：通信原理</string>
     <string name="detail_variant_generate">举一反三：出一道同源变式题</string>
 
-    <!-- 辅助图（F-IMG-4） -->
-    <string name="detail_aux_image">辅助图</string>
-    <string name="detail_aux_generate">生成辅助图</string>
-    <string name="detail_aux_generating">生成中…</string>
-    <string name="detail_aux_dismiss">知道了</string>
-    <string name="detail_aux_delete">删除配图</string>
-    <string name="detail_aux_delete_confirm">确认删除</string>
     <string name="detail_variant_title">变式题</string>
     <string name="detail_variant_generating">正在基于这道题出变式…</string>
     <string name="detail_variant_save">存为错题</string>
@@ -539,10 +522,6 @@
     <string name="stats_bar_count">%1$d · %2$d%%</string>
     <string name="stats_difficulty_star">★%1$s</string>
     <string name="stats_unclassified">未分类</string>
-    <string name="stats_export_anki">导出 Anki CSV</string>
-    <string name="stats_exporting">导出中…</string>
-    <string name="stats_export_done">已导出：%1$s（Anki 里选「文件 → 导入」，列分隔符逗号、允许 HTML）</string>
-    <string name="stats_export_empty">没有可导出的错题</string>
     <string name="probe_math_title">公式渲染探针</string>
     <string name="probe_math_display_label">独立行公式：</string>
     <string name="error_no_key_action">去设置填写</string>
@@ -622,60 +601,10 @@
     <!-- 历史对话页的功能入口（v0.0.96）：都是对话能力的不同起手式 -->
     <string name="chat_tool_photo">拍题讲解</string>
     <string name="chat_tool_translate">英语翻译</string>
-    <string name="chat_tool_essay">作文批改</string>
     <string name="chat_tool_grade">题目批改</string>
-    <string name="chat_tool_diagram">绘图生图</string>
-    <!-- 函数画图（v0.0.144）：抽屉里的手动入口 + 绘图输入框 -->
-    <string name="chat_tool_plot">函数画图</string>
-    <string name="plot_dialog_title">函数图像</string>
-    <string name="plot_dialog_expressions">函数表达式</string>
-    <!-- 三种写法都举一个例子：显函数（y= 可省）、隐函数方程、极坐标 -->
-    <string name="plot_dialog_curve_hint">例如 x^2+2x</string>
-    <string name="plot_dialog_add_curve">再加一条</string>
-    <string name="plot_dialog_remove_curve">删掉这条</string>
-    <string name="plot_dialog_x_range">x 的范围</string>
-    <string name="plot_dialog_y_range">y 的范围（留空自动）</string>
-    <string name="plot_dialog_title_field">标题（可留空）</string>
-    <string name="plot_dialog_min">最小</string>
-    <string name="plot_dialog_max">最大</string>
-    <string name="plot_dialog_draw">绘制</string>
-    <string name="plot_dialog_error">画不了：%1$s</string>
-    <string name="plot_dialog_need_expression">至少写一条表达式</string>
-    <!-- 函数计算器页（v0.0.144）：全屏固定画布 + 函数列表。
-         表达式输入、加/删一条、空表达式提示这些与上面的输入框是同一句话，
-         直接复用 plot_dialog_* 那一组，不再来一份。 -->
-    <string name="plotter_functions">函数</string>
-    <string name="plotter_max_curves">最多画 4 条，再多图就看不清了</string>
-    <string name="plotter_expression_error">这个式子画不了：%1$s</string>
-    <string name="plotter_range">x ∈ [%1$s, %2$s]</string>
-    <!-- 只有极坐标曲线时，视口的 x 范围其实是 θ 的范围（v0.0.146） -->
-    <string name="plotter_theta_range">θ ∈ [%1$s, %2$s]</string>
-    <string name="plotter_reset">复位视图</string>
-    <string name="plotter_gesture_hint">拖动平移 · 双指缩放 · 双击复位</string>
-    <string name="plotter_save">存到对话</string>
-    <string name="plotter_canvas_desc">函数图像画布</string>
-    <string name="plotter_supported_functions">支持多项式、分数、三角、指数、对数、绝对值与根式；例如 sin(x)、log(x, 2)、sqrt(x)。</string>
-    <string name="plotter_curve_color">曲线颜色标识</string>
-    <string name="plotter_remove_curve_named">删除表达式 %1$s</string>
-    <string name="plotter_error_too_long">表达式太长了，请精简后再试。</string>
-    <string name="plotter_error_control_character">含有不可见的控制字符，请重新输入。</string>
-    <string name="plotter_error_empty_rhs">等号右边还需要填写内容。</string>
-    <string name="plotter_error_empty_lhs">等号左边还需要填写内容。</string>
-    <string name="plotter_error_parentheses">括号没有配对，请检查左右括号和逗号。</string>
-    <string name="plotter_error_nesting">括号或函数嵌套太深了，请拆成几个简单表达式。</string>
-    <string name="plotter_error_unknown_name">有不认识的名称，请检查变量拼写；函数名后要加括号。</string>
-    <string name="plotter_error_unsupported_function">暂不支持这个函数，可以试试 sin、cos、tan、abs、sqrt、ln 或 log。</string>
-    <string name="plotter_error_two_arguments">这个函数需要两个参数，请用逗号分隔。</string>
-    <string name="plotter_error_one_argument">这个函数只接受一个参数。</string>
-    <string name="plotter_error_polar_variable">极坐标表达式里请使用 r 和 θ。</string>
-    <string name="plotter_error_incomplete">表达式还没有写完，请补充缺少的部分。</string>
-    <string name="plotter_error_number">这里的数字格式不正确，请检查小数点。</string>
-    <string name="plotter_error_symbol">有不认识的符号，请改用加减乘除、括号或常用函数。</string>
-    <string name="plotter_error_generic">这个式子暂时画不了，请简化或检查表达式。</string>
     <string name="home_snap_ask">拍题讲解</string>
     <string name="swipe_pin_action">置顶</string>
     <string name="swipe_unpin_action">取消置顶</string>
-    <string name="capture_hint_essay">先拍题目要求，再拍作文，拍完点完成</string>
     <string name="capture_hint_grade">先拍题目，再拍答案，拍完点完成</string>
     <string name="capture_hint_translate">拍下要翻译的英文，拍完直接讲解</string>
     <string name="chat_tool_needs_llm">需配模型</string>
@@ -892,11 +821,6 @@
     <string name="pomodoro_import_csv_btn">选择 CSV / XLS 文件导入</string>
     <string name="pomodoro_stats_cumulative">累计数据</string>
     <string name="poster_checkin_today_btn">生成今日专注打卡</string>
-    <string name="poster_bg_generating">生图背景中…</string>
-    <string name="poster_checkin_with_bg">用背景图生成打卡</string>
-    <string name="poster_generating">生图中…</string>
-    <string name="poster_checkin_btn">生图打卡</string>
-    <string name="poster_bg_notice">生图在后台继续运行，离开这个页面也不会中断。</string>
     <string name="poster_stats_header">今日学习</string>
     <string name="poster_footer_brand">登临 · 错题本</string>
     <string name="pomodoro_reset_stats_title">重置统计数据</string>
@@ -956,9 +880,6 @@
     <string name="image_saved">已保存到相册</string>
     <string name="image_save_failed">保存失败</string>
     <string name="wordbook_stat_mastered">已掌握</string>
-    <string name="wordbook_scene_generating">生成中…</string>
-    <string name="wordbook_cd_scene">场景图</string>
-    <string name="wordbook_scene_chip">场景图</string>
     <string name="wordbook_all_done_title">🎉 太棒了，当前词库学习已告一段落！</string>
     <string name="wordbook_all_done_body">错词本与待复习列表已清空，可去词库检索更多生词</string>
     <string name="wordbook_cd_prev_question">上一题</string>
@@ -1003,10 +924,9 @@
     <string name="wordbook_streak_reps">连对 %1$d/%2$d</string>
     <string name="action_create">创建</string>
     <string name="settings_group_ai">AI 与识别</string>
-    <string name="settings_ai_summary">题目识别、模型、生图与联网搜索</string>
+    <string name="settings_ai_summary">题目识别、模型与联网搜索</string>
     <string name="settings_group_ocr">OCR 配置</string>
     <string name="settings_group_llm">大模型配置</string>
-    <string name="settings_group_image_gen">生图渠道</string>
     <string name="settings_group_websearch">联网搜索</string>
     <string name="chat_loop_stopped">检测到重复输出，已自动中断本轮生成</string>
     <string name="chat_loop_stopped_suffix">（检测到重复输出，已自动中断）</string>

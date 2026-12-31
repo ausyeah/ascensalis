@@ -236,12 +236,6 @@ internal fun StatsView(
 
         // 打卡海报（F-IMG-2）：本地 Canvas 渲染的一张图，
         // 不经过任何生图 API——数据是本地统计，画也是本地画。
-        //
-        // v0.0.49 补两个生图入口：
-        // - 「背景图生成打卡」：生图模型只出背景，文字仍由本地 Canvas 画
-        //   （中文清晰、数字绝对准确）；
-        // - 「生图打卡」：文字内容也交给生图模型一起画（风格自由，
-        //   但生图模型写中文偶尔会出错）。
         item {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
@@ -261,24 +255,12 @@ internal fun StatsView(
                 }
             }
 
-            // 生图走**后台任务**（WorkManager）：离开页面照跑，回来能取回结果。
-            // 状态挂在 appScope 上，所以这里的订阅在页面重建后仍然接得上。
-            val posterWork = com.mistakebook.poster.rememberPosterWorkHandler(
-                monitor = viewModel.posterWorkMonitor,
-                onBitmap = { bitmap ->
-                    scope.launch { saveAndShare(bitmap) }
-                },
-                onFailed = { message -> viewModel.showMessage(message) }
-            )
-            val generating = posterWork.value is com.mistakebook.poster.PosterWorkState.Running
-
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // stringResource 只能在组合期取：先拿好文案再进协程。
                 val posterStatsHeader = stringResource(R.string.poster_stats_header)
                 val posterFooterBrand = stringResource(R.string.poster_footer_brand)
                 OutlinedButton(
                     onClick = {
-                        if (generating) return@OutlinedButton
                         scope.launch {
                             val bitmap = withContext(Dispatchers.Default) {
                                 com.mistakebook.poster.PosterRenderer.render(
@@ -292,7 +274,6 @@ internal fun StatsView(
                             saveAndShare(bitmap)
                         }
                     },
-                    enabled = !generating,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
@@ -307,77 +288,6 @@ internal fun StatsView(
                     Text(stringResource(R.string.poster_generate_btn))
                 }
 
-                // ---- 生图入口 1：只生成背景，文字本地叠 ----
-                OutlinedButton(
-                    onClick = {
-                        if (generating) return@OutlinedButton
-                        viewModel.generateCheckInPoster(
-                            mode = com.mistakebook.poster.PosterImageMode.BACKGROUND
-                        )
-                    },
-                    enabled = !generating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (generating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_bg_generating))
-                    } else {
-                        Icon(
-                            Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_checkin_with_bg))
-                    }
-                }
-
-                // ---- 生图入口 2：文字也交给生图模型 ----
-                OutlinedButton(
-                    onClick = {
-                        if (generating) return@OutlinedButton
-                        viewModel.generateCheckInPoster(
-                            mode = com.mistakebook.poster.PosterImageMode.FULL
-                        )
-                    },
-                    enabled = !generating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (generating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_generating))
-                    } else {
-                        Icon(
-                            Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_checkin_btn))
-                    }
-                }
-
-                if (generating) {
-                    Text(
-                        text = stringResource(R.string.poster_bg_notice),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }

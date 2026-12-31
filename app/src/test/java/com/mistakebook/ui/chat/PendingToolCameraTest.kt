@@ -51,14 +51,12 @@ class PendingToolCameraTest {
     }
 
     @Test
-    fun `纯文字入口不碰相机而翻译要拍照`() {
-        // 绘图生图是纯文字/纯生成，它点了绝不能去拍照
-        assertFalse("DIAGRAM 不该拉相机", ChatTool.DIAGRAM.needsCamera)
+    fun `三个入口都从照片开始`() {
         // v0.0.106 用户改口：「英语翻译」也是拍一段英文再讲，要先进相机。
         // 手持一段英文却要先把它敲进输入框，等于让工具替用户做了两遍活。
         assertTrue("英语翻译要先拍照", ChatTool.TRANSLATE.needsCamera)
-        // 拍题 / 作文批改本来就是照片入口
-        listOf(ChatTool.PHOTO, ChatTool.ESSAY).forEach { tool ->
+        // 拍题讲解 / 题目批改（含作文）本来就是照片入口
+        listOf(ChatTool.PHOTO, ChatTool.GRADE).forEach { tool ->
             assertTrue("${tool.name} 该拉相机", tool.needsCamera)
         }
     }

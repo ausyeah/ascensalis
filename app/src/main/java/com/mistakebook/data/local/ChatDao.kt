@@ -384,7 +384,7 @@ interface ChatDao {
      * 功能指令必须**进请求**：assemble() 会把历史里的 SYSTEM 消息全滤掉
      * （它们是「给模型看」而不是「用户说的话」），[messagesExcludingInjected]
      * 也把 injected 的行排除。所以指令光入库是**永远到不了模型**的——
-     * 用户点「作文批改」，模型回一句「我的系统设定里没有批改作文专用」，
+     * 用户点「题目批改」，模型回一句「我的系统设定里没有批改专用规则」，
      * 就是这个洞造成的。指令必须由 buildContext 显式取出来拼进 system。
      */
     @Query(

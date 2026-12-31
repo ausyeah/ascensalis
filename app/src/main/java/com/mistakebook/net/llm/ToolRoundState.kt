@@ -128,6 +128,43 @@ class ToolRoundState(
  */
 object ToolLoopPolicy {
 
+    /** 单轮最多执行的工具调用数：模型偶尔一次返回一长串调用，不能全放行。 */
+    const val MAX_TOOL_CALLS_PER_ROUND = 8
+
+    /** 单轮最多执行几次 plot_function：一张 SVG 几十 KB，重复图会撑爆正文。 */
+    const val MAX_PLOT_CALLS_PER_ROUND = 4
+
+    /**
+     * 过滤模型在同一轮返回的工具调用：
+     * - 按 `name + arguments` 去重，同一调用只执行第一次；
+     * - 单轮总数不超过 [maxCalls]；
+     * - `plot_function` 单轮不超过 [maxPlotCalls]。
+     *
+     * 纯函数，可 JVM 单测。返回顺序与输入一致，保留第一次出现的调用。
+     */
+    fun selectToolCalls(
+        calls: List<AccumulatedToolCall>,
+        maxCalls: Int = MAX_TOOL_CALLS_PER_ROUND,
+        maxPlotCalls: Int = MAX_PLOT_CALLS_PER_ROUND,
+        plotToolName: String = "plot_function"
+    ): List<AccumulatedToolCall> {
+        if (calls.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val selected = ArrayList<AccumulatedToolCall>(minOf(calls.size, maxCalls))
+        var plotCount = 0
+        for (call in calls) {
+            val key = call.name + "\u0000" + call.arguments
+            if (!seen.add(key)) continue
+            if (call.name == plotToolName) {
+                if (plotCount >= maxPlotCalls) continue
+                plotCount++
+            }
+            if (selected.size >= maxCalls) break
+            selected += call
+        }
+        return selected
+    }
+
     /**
      * 这个渠道是否需要回传 `reasoning_content`。
      *

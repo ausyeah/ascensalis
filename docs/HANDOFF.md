@@ -1,7 +1,7 @@
-# Ascensalis 交接上下文（v0.0.159 发布基线）
+# Ascensalis 交接上下文（v0.0.159 发布基线 + v0.0.160 开发中）
 
 > 读完这一份即可继续工作，不需要回看历史会话。
-> 更新时间：2026-12-29。v0.0.159 已发布版本的桌面图标与番茄钟通知图标已定稿；main 包含首次引导、设置精简、视觉优化、对话状态与函数画图等改动，验证结果见 `UI_OPTIMIZATION_REPORT.md`。
+> 更新时间：2026-12-31。v0.0.159 已发布版本的桌面图标与番茄钟通知图标已定稿；main 正在做 v0.0.160 的 AI 生图移除、函数绘图工具化、快捷动作精简、发送回底、输入栏尺寸、临时对话图标与右滑看图手势修复。
 >
 > **⚠ 模拟器一律用 MuMu Player**（用户 2026-12-23 明确要求）：自带搜狗输入法、用户能直接打中文。
 > 原 AVD `ascend35` 已删除，**不要重建**。完整手册见本文 §3。
@@ -47,6 +47,11 @@ $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
 > 原 AVD `ascend35` 已删除（释放约 5.5GB）。
 > 理由：MuMu 自带**搜狗输入法（锤子版）**——用户可以直接打中文，
 > 不用像 AVD 那样靠 ADBKeyboard 注入。
+>
+> **本机实测偏差（2026-12-31）**：`C:\Program Files\Netease\MuMu\nx_main` 不存在，
+> 开始菜单、注册表与 16384/7555 端口都没有 MuMu 痕迹。本次 v0.0.160 冒烟临时使用
+> 机器上已有的 `ascensalis_api35`（headless，800×1600）完成；正式验收仍需回到具备
+> MuMu 的环境复验，不能把 AVD 当作长期替代。
 
 - **管理工具**：`C:/Program Files/Netease/MuMu/nx_main/MuMuManager.exe`
   - `control --vmindex 0 launch` / `shutdown` / `restart`
@@ -118,13 +123,17 @@ $dev = "127.0.0.1:16384"
 
 - **左滑三处统一**（`ui/common/SwipeReveal.kt`）：`SwipeActionBlock`（共享块）+ `swipeActionTileShape()`（四角全圆 16dp）+ `SwipeActionGap=0.dp`（紧贴拼贴）+ `SwipeRevealCoordinator`（互斥：同列表同时只开一行，页面销毁自动收回）。**叠画已废弃**（用户给了设计图：「）（这样的两个都是完整图形的拼贴」）；块顺序必须主操作在左、危险操作在右。契约测试：`SwipeActionGeometryTest`、`ChatToolsTest.历史行左滑露出三个动作`
 - **抽屉手势**：对话历史抽屉（ModalNavigationDrawer）内的行拖动必须 `enabled = drawerOpen`（否则抢抽屉开合手势 =「拉出卡住」）；右滑已收起行 → `closeDrawer()` 移交
+- **聊天快捷动作（v0.0.160）**：只剩 `PHOTO / TRANSLATE / GRADE` 三项，作文批改并入 `GRADE`；`ChatTool` 不再有 `manual` 入口。模型工具里保留 `plot_function`（本地精确绘图、SVG 内联卡片），不得重新引入任何 AI 生图工具或渠道。
+- **发送回底（v0.0.160）**：`ChatUiState.sendEpoch` 是「用户按了发送」的唯一信号——`latestMessageKey` 在发送当帧还是上一轮回答，不能拿来判断。`AutoScrollCoordinator` 的 `LaunchedEffect(sendEpoch)` 必须无条件 `scrollToItem(0)`，并监听 `viewportSize` 变化在跟随态下重新贴底；用户上翻历史时仍不抢滚动。
+- **右滑看图手势（v0.0.160）**：原题预览层必须自己挂 `pointerInput(previewing, imageRevealPx)`：横向占优时 `consume()`，左滑松手只 `close()`；纵向占优不消费，让列表滚动。根因是 `SwipeActionBlock` 在禁用态仍用 `clickable(enabled = false)` 保留 pointerInput 命中节点，透明层叠在预览图上吞掉左滑后冒泡给门户 `HorizontalPager` 跳到背单词；现在禁用时不挂 `clickable`。三处 SwipeReveal 仍各自持有独立 `SwipeRevealCoordinator`。
+- **大图资源（v0.0.160）**：`drawable-nodpi/badge_*.webp` 与 `brand_emblem_dark/light.webp` 是 lossless WebP（102 张，源 PNG 备份只在构建机临时目录，不进仓库）；新增徽章请先按原 PNG 命名放同目录再转码，不要改 `R.drawable.*` 引用。`coil-svg` 已删除（SVG 走 WebView）。改动资源后必须 `clean assembleDebug` 再量体积：增量打包会在 `resources.arsc` 后留下约 9.8 MB 零填充洞，clean 包比增量包小约 9.8 MB。
 - **拍题识别 Key**：`RecognitionEngine.mineruMarkdown` 读 key 的顺序 = 激活渠道 profile.apiKey 优先、`settings.mineruKey` 兜底——**新加识别路径都要走这个顺序**，否则复现「配了 Key 却报没配」
 - **资料库检索**（2026-12-28）：`LibrarySearch` 直接读取正文做本地连续关键词检索，不再发 embedding 请求；扫描 PDF 跳过，不自动 OCR。`PdfPageRenderer` 仍由拍题 PDF 导入使用，`library_chunks` 表和数据库版本 13 保留以兼容旧数据
 - **会话数据安全**（v0.0.130）：chat_sessions **禁止整行 @Update**（并发丢更新）——一律定向 UPDATE（DAO 内注释有因）；归档清理双闸 `archivedAt < :before AND updatedAt < :before`；归档会话来信自动解归档
 - ChatHistorySheet 抽屉：`ModalNavigationDrawer` + BackHandler 优先关抽屉
 - Compose 高频坑（CI 翻过车）：awaitEachGesture 受限作用域不能直调挂起函数（snapTo 包 scope.launch）；stringResource 只能组合期调（onClick 协程里先 hoist）；AndroidView factory 只跑一次（用 remember+SideEffect 中转）；@Serializable 加字段带默认值
 - GitHub API 返回的 shell 变量带 `\r`：比较前 `tr -d '\r'`
-- **桌面图标（v0.0.159 定稿）**：**水墨山峰**（去掉外层 3D 银框）。前景是 `drawable-nodpi/ic_launcher_foreground.png`（米白底黑墨山）与 `drawable-night/`（炭黑底浅墨山，另一张手作徽章）两份位图，432×432 画布。
+- **桌面图标（v0.0.159 定稿）**：**水墨山峰**（去掉外层 3D 银框）。前景是 `drawable-nodpi/ic_launcher_foreground.png`（米白底黑墨山）与 `drawable-night/`（炭黑底浅墨山，另一张手作徽章）两份位图，432×432 画布。**下文「生图」指离线素材生成脚本，不是 App 内功能；App 内 AI 生图已在 v0.0.160 移除。**
   - **launcher 怎么裁（实机测出来的，别凭直觉改）**：launcher 不是简单裁中央 72dp 视窗，而是**按前景层的内容做自适应缩放**。第一版把徽章缩到中央 288×288、四周留底色 → 实机缩成「大方块里的小徽章」（只占 48dp 里的 35dp）。**所以前景必须全幅不透明**（四周用底色补齐，与背景层同色），launcher 才不缩放；山景本体缩到画布 80% 居中，蒙版切到的正是那圈底色。
   - **为什么去掉银框**：留着必然变成「框中框」（launcher 一定会再裁一次）。
   - **为什么不做透视矫正**：银框圆角半径无从精确测出，实测的矫正结果反而把画面拉歪。改为只内缩 20px，残留弧边约 17px，图标尺寸上看不出来。
@@ -164,6 +173,8 @@ $dev = "127.0.0.1:16384"
 - README 全面重写 + 20 张截图（16 张新版重拍）
 
 **当前发布基线**（v0.0.159）：自动识别与 OCR 精简、固定上下文/防循环默认值、设置分组与视觉 token、对话按钮状态、函数表达式与画布裁剪修复；以 `UI_OPTIMIZATION_REPORT.md` 的最终验证为准。
+
+**当前工作区（v0.0.160，未提交）**：AI 生图全链路删除（设置/聊天/背单词/题目辅助图/海报背景/Anki 导出）、函数绘图改为 `plot_function` 模型工具、左侧快捷动作三项且作文并入题目批改、发送回底与视口变化跟随、输入栏 36dp 视觉/48dp 触控、临时对话虚线气泡、右滑看图后左滑只收起。独立验收修复：`ChatMessageFlusher` 保证工具注入 SVG 在空正文收尾时仍落库，批改只保留 `ChatToolPrompts.GRADE` 一套最终规则，单轮工具调用去重/限次（总 8、`plot_function` 4），旧函数计算器编辑组件与 plotter 文案已清理。最终 clean 构建：release 34,970,632 bytes（v0.0.159 官方 41,287,826 bytes，−15.30%），debug 43,820,171 bytes；完整单测 241 类/1964 例、Paparazzi 17 例通过。证据见本轮交付报告与 `app/src/test/snapshots/images`。
 
 **待办 / 已知问题**：
 1. **商汤 flash 429**：账号配额问题——等窗口放行或用户提额后，重跑拍题全流程可入库一道题并补拍 README 的 edit-result / question-detail / print-options / home-questions / upload / final-pdf（这 6 张暂用旧版截图，界面差异极小）

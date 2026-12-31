@@ -34,10 +34,6 @@ data class SettingsSnapshot(
     val llmProfiles: List<LlmProfile> = emptyList(),
     val activeProfileId: String? = null,
 
-    /** 生图渠道（多套，可切换）。key 走 EncryptedSharedPreferences，同 [llmProfiles]。 */
-    val imageProfiles: List<ImageProfile> = emptyList(),
-    val activeImageProfileId: String? = null,
-
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
 
     /** 自选主题色（v0.0.76）：只改强调色，不改背景基调。 */
@@ -186,11 +182,6 @@ data class SettingsSnapshot(
     val activeProfile: LlmProfile?
         get() = llmProfiles.firstOrNull { it.id == activeProfileId } ?: llmProfiles.firstOrNull()
 
-    /** 当前激活的生图渠道：显式选的优先，没选过时用第一套。 */
-    val activeImageProfile: ImageProfile?
-        get() = imageProfiles.firstOrNull { it.id == activeImageProfileId }
-            ?: imageProfiles.firstOrNull()
-
     /** 当前激活的 OCR 渠道：显式选的优先，没选过时用第一套。 */
     val activeOcrProfile: OcrProfile?
         get() = ocrProfiles.firstOrNull { it.id == activeOcrProfileId }
@@ -214,9 +205,6 @@ data class SettingsSnapshot(
     /** 自动识别只需可用的大模型；MinerU 为可选增强。 */
     val hasRequiredApiConfiguration: Boolean
         get() = llmConfigured
-
-    /** 生图渠道是否可用。所有生图入口统一按这个门禁决定「提示去设置」还是真调 API。 */
-    val imageConfigured: Boolean get() = activeImageProfile?.isConfigured() == true
 
     /** 上下文与循环保护使用固定默认值，旧持久化值不再影响行为。 */
     val autoCompressTokens: Int = DEFAULT_AUTO_COMPRESS_TOKENS

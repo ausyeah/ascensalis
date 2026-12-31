@@ -8,7 +8,6 @@ import java.io.File
  * 三个新报 issue 的契约（v0.0.126）。
  *
  * #37 番茄钟任务归档后找不到、不能恢复；
- * #38 生成图第一时间不渲染，退出重进才正常；
  * #39 思考时不能收起思考；输出时滚动一抽一抽、手势优先级不够。
  *
  * 三条都属于「不报错、测试也不会红」的体验型退化，按仓库惯例钉源码。
@@ -18,9 +17,6 @@ class Issue37to39ContractTest {
     private val archived = readSource("src/main/java/com/mistakebook/ui/settings/ArchivedItemsScreen.kt")
     private val dao = readSource("src/main/java/com/mistakebook/data/local/PomodoroDao.kt")
     private val settings = readSource("src/main/java/com/mistakebook/ui/settings/SettingsScreen.kt")
-    private val genService = readSource("src/main/java/com/mistakebook/ui/chat/ChatGenerationService.kt")
-    private val viewModel = readSource("src/main/java/com/mistakebook/ui/chat/ChatViewModel.kt")
-    private val chatDao = readSource("src/main/java/com/mistakebook/data/local/ChatDao.kt")
     private val bubble = readSource("src/main/java/com/mistakebook/ui/chat/ChatMessageBubble.kt")
     private val list = readSource("src/main/java/com/mistakebook/ui/chat/ChatMessageList.kt")
     private val coordinator = readSource("src/main/java/com/mistakebook/ui/chat/AutoScrollCoordinator.kt")
@@ -48,28 +44,6 @@ class Issue37to39ContractTest {
         assertTrue(
             "设置「已归档内容」必须有入口行",
             settings.contains("R.string.settings_archived_tasks")
-        )
-    }
-
-    // ---------------- #38 ----------------
-
-    @Test
-    fun `生成图落库即刷新气泡图片`() {
-        assertTrue(
-            "生图那一轮就要落成附件，不能等 tool loop 结束",
-            genService.contains("persistGeneratedImage(container, sessionId, assistantId, path)")
-        )
-        assertTrue(
-            "chat_attachments 必须有会话级 Flow（observeMessages 盯不到这张表）",
-            chatDao.contains("fun observeAttachmentsOfSession(")
-        )
-        assertTrue(
-            "ViewModel 必须订阅附件变化并重载气泡图片",
-            viewModel.contains("observeSessionAttachments(")
-        )
-        assertTrue(
-            "终态快照覆盖 state 后必须补一次重载，否则会把刚加载的图抹掉",
-            viewModel.contains("loadBubbleImages(finalState.messages)")
         )
     }
 

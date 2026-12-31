@@ -240,10 +240,10 @@ interface QuestionDao {
     )
     suspend fun difficultyDistribution(): List<NameCount>
 
-    /** Anki 导出（F7）：全部未删除的题。导出场景一次性拉全量，不分页。 */
     @Query("UPDATE questions SET pinned = :pinned, updatedAt = :at WHERE id = :id")
     suspend fun setPinned(id: Long, pinned: Boolean, at: Long)
 
+    /** 全部未删除的题（成就徽章统计用）：一次性拉全量，不分页。 */
     @Query("SELECT * FROM questions WHERE deletedAt IS NULL ORDER BY createdAt DESC")
     suspend fun allActive(): List<Question>
 

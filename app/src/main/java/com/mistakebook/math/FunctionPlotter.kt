@@ -29,9 +29,9 @@ import kotlin.math.abs
  * 采样值是非有限值或跨窗口的跳变。**必须断线**：连起来就会出现一条假的
  * 竖直渐近线，学生会把它当成函数的一部分。
  *
- * 采样、断线、刻度与 y 窗口这些**与画布共用**的算法都在 [FunctionSampler]
- * 里（v0.0.144 抽出去的）：函数计算器页会实时画同一组表达式，画布上的线
- * 与这里的 SVG 必须是同一套断线口径，否则同一条函数会出现两张不一样的图。
+ * 采样、断线、刻度与 y 窗口这些算法都在 [FunctionSampler]
+ * 里（v0.0.144 抽出去的）：所有渲染出口必须共用同一套断线口径，
+ * 否则同一条函数会出现两张不一样的图。
  *
  * ## 三种曲线（v0.0.147）
  *
@@ -277,8 +277,17 @@ object FunctionPlotter {
         val plotW = plotRight - plotLeft
         val plotH = plotBottom - plotTop
 
-        fun sx(x: Double): Double = plotLeft + (x - xMin) / (xMax - xMin) * plotW
-        fun sy(y: Double): Double = plotBottom - (y - yMin) / (yMax - yMin) * plotH
+        // 坐标换算复用 PlotViewport：同一条表达式在独立计算器时代与实际绘图
+        // 使用同一套视口几何，避免两份 sx/sy 公式漂移。
+        val viewport = PlotViewport(xMin, xMax, yMin, yMax)
+        val contentBounds = PlotViewport.ContentBounds(
+            left = plotLeft.toFloat(),
+            top = plotTop.toFloat(),
+            right = plotRight.toFloat(),
+            bottom = plotBottom.toFloat()
+        )
+        fun sx(x: Double): Double = viewport.xToPx(x, contentBounds)
+        fun sy(y: Double): Double = viewport.yToPx(y, contentBounds)
 
         val sb = StringBuilder(16 * 1024)
         sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(WIDTH)
@@ -408,8 +417,8 @@ object FunctionPlotter {
     /**
      * 像素折线 → SVG 路径。
      *
-     * 折线与断线的判据都在 [CurveSampler]（函数计算器页的画布用的是同一份，
-     * 两边的图必须断在同一个地方）；这里只负责把折线段拼成 SVG 的 `d`。
+     * 折线与断线的判据都在 [CurveSampler]；这里只负责把折线段拼成
+     * SVG 的 `d`。
      * 段与段之间**不连**：一整条路径里出现多个 `M`，渲染器就不会把它们连起来。
      */
     private fun segmentsPath(segments: List<List<FunctionSampler.Pt>>): String =

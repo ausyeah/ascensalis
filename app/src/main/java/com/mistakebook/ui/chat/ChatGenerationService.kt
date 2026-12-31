@@ -255,15 +255,11 @@ class ChatGenerationService : Service() {
         // 模型对这类指令的遵循度远高于「宁可不用工具」的隐式期望。
         val mediaTools = MediaTools.all(
             visionConfigured = settings.llmConfigured,
-            imageConfigured = settings.imageConfigured,
             mineruConfigured = settings.mineruConfigured
         )
 
         // 本次会话最近一张用户发的图（识图 / OCR 工具的输入）。
         val sessionImageFile = latestImageFile(container, sessionId)
-
-        // 生图工具产出的图片路径：循环结束后以 Markdown 接到回答末尾。
-        val generatedImages = mutableListOf<String>()
 
         // 本轮是否已经写过记忆（v0.0.128，issue #42）：模型自己用工具写过，
         // 关闭后的自动提取就不再重复记一遍。
@@ -278,13 +274,15 @@ class ChatGenerationService : Service() {
         val lastUserQuestion = context.messages.lastOrNull { it.role == ChatRole.USER }
             ?.text?.takeIf { it.isNotBlank() }
 
-        val buffer = StringBuilder()
-        val thinking = StringBuilder()
         // 工具循环的跨轮累积：见 [ToolRoundState]。
         // 一次提问可能「思考→搜索→再思考→作答」多轮请求，但用户眼里
         // 始终是**一条连续消息**——各轮内容拼接，轮界绝不清零。
         val rounds = ToolRoundState()
-        var lastWriteAt = 0L
+        // 落库器：内部记录「已写入数据库的正文/思考」，工具注入（plot_function
+        // 的 SVG 等）改变正文但没有流式 delta 时也能识别为待写入。
+        val flusher = ChatMessageFlusher(
+            persist = { content -> repository.updateAssistantContent(assistantId, content) }
+        )
         var lastPreviewAt = 0L
         var status = MessageStatus.DONE
         var errorText: String? = null
@@ -295,25 +293,8 @@ class ChatGenerationService : Service() {
         val answerLoopDetector = ChatLoopDetector()
         val thinkingLoopDetector = ChatLoopDetector()
 
-        fun joinThinkingAndAnswer(
-            answer: String,
-            thought: String,
-            thinkingMillis: Long = 0L
-        ): String = when {
-            thought.isBlank() -> answer
-            answer.isBlank() -> ChatThinking.tags(thought, thinkingMillis)
-            else -> ChatThinking.tags(thought, thinkingMillis) + "\n\n" + answer
-        }
-
         suspend fun flush() {
-            if (buffer.isEmpty() && thinking.isEmpty()) return
-            buffer.setLength(0)
-            thinking.setLength(0)
-            lastWriteAt = System.currentTimeMillis()
-            repository.updateAssistantContent(
-                assistantId,
-                joinThinkingAndAnswer(rounds.answer, rounds.thinking, rounds.thinkingMillis)
-            )
+            flusher.flush(rounds.answer, rounds.thinking, rounds.thinkingMillis)
         }
 
         /**
@@ -387,9 +368,8 @@ class ChatGenerationService : Service() {
                         // 用户在界面上点选，结果回到工具结果里；超时自动跳过。
                         add(com.mistakebook.data.chat.AskUserTools.tool())
                         // 函数图像（v0.0.143，issue #54）：模型给表达式，采样与
-                        // 刻度由本站精确计算，避免「手写 SVG 曲线靠猜」与
-                        // 「生图模型画出对不上刻度的插画」。纯计算、无副作用，
-                        // 也不需要任何 Key，始终提供。
+                        // 刻度由本站精确计算，避免「手写 SVG 曲线靠猜」。
+                        // 纯计算、无副作用，也不需要任何 Key，始终提供。
                         addAll(com.mistakebook.data.chat.PlotTools.all())
                         // 对话存成错题（v0.0.143，issue #55）：模型可把讲清楚的
                         // 一道题直接写进错题本，取代「靠用户手动存备注」。
@@ -411,10 +391,9 @@ class ChatGenerationService : Service() {
                                 if (event.text.isNotEmpty()) {
                                     // 思考计时（v0.0.153，学 chat-demo 的「已思考（用时 N 秒）」）
                                     rounds.markThinkingStart()
-                                    thinking.append(event.text)
                                     rounds.onThinking(event.text)
                                     publishPreview()
-                                    if (System.currentTimeMillis() - lastWriteAt >= WRITE_THROTTLE_MS) flush()
+                                    if (System.currentTimeMillis() - flusher.lastWriteAt >= WRITE_THROTTLE_MS) flush()
                                     // 思考里打转同样掐掉（v0.0.135）
                                     if (loopGuardEnabled && thinkingLoopDetector.observe(rounds.thinking)) {
                                         throw LoopDetectedException()
@@ -424,10 +403,9 @@ class ChatGenerationService : Service() {
 
                             is ChatStreamEvent.Delta -> {
                                 if (event.text.isNotEmpty()) rounds.markThinkingStop()
-                                buffer.append(event.text)
                                 rounds.onDelta(event.text)
                                 publishPreview()
-                                if (System.currentTimeMillis() - lastWriteAt >= WRITE_THROTTLE_MS) flush()
+                                if (System.currentTimeMillis() - flusher.lastWriteAt >= WRITE_THROTTLE_MS) flush()
                                 // 循环输出中断（v0.0.135）：尾部连续四轮等长
                                 // 重复即确认打转，抛出专用异常跳出 tool loop。
                                 if (loopGuardEnabled && answerLoopDetector.observe(rounds.answer)) {
@@ -437,7 +415,10 @@ class ChatGenerationService : Service() {
 
                             is ChatStreamEvent.ToolCalls -> {
                                 rounds.markThinkingStop()
-                                pendingCalls = event.calls
+                                // 单轮去重 + 上限：模型偶尔一次吐出大量重复调用
+                                // （尤其 plot_function），每张 SVG 几十 KB，
+                                // 直接全执行会把正文撑爆、还重复烧请求配额。
+                                pendingCalls = ToolLoopPolicy.selectToolCalls(event.calls)
                             }
 
                             is ChatStreamEvent.Done -> {
@@ -525,7 +506,7 @@ class ChatGenerationService : Service() {
                     // 用户看到的就是「调用搜索之后断输出」。内容一直在，只是去搜了个索。
                     val currentText = joinThinkingAndAnswer(rounds.answer, rounds.thinking, rounds.thinkingMillis)
                     // stage 文案按工具类型给：早先固定写「正在联网搜索…」，
-                    // 传图 / 生图 / 读资料时也这么显示，用户会以为在搜网页。
+                    // 传图 / 读资料时也这么显示，用户会以为在搜网页。
                     val stageLabel = when {
                         call.name == SearchTools.WEB_SEARCH -> "正在联网搜索…"
                         com.mistakebook.data.chat.MathTools.handles(call.name) -> "正在精确计算…"
@@ -535,7 +516,6 @@ class ChatGenerationService : Service() {
                         com.mistakebook.data.library.LibraryTools.handles(call.name) -> "正在读取资料库…"
                         call.name == MediaTools.DESCRIBE_IMAGE ||
                             call.name == MediaTools.OCR_IMAGE -> "正在查看图片…"
-                        call.name == MediaTools.GENERATE_IMAGE -> "正在生成图片…"
                         call.name == com.mistakebook.data.chat.MemoryTools.SAVE -> "正在记下这条…"
                         call.name == com.mistakebook.data.chat.AskUserTools.ASK_USER -> "等你选一下…"
                         com.mistakebook.data.chat.PlotTools.handles(call.name) -> "正在画函数图像…"
@@ -601,28 +581,6 @@ class ChatGenerationService : Service() {
                             stage = { stage -> publishStage(currentText, stage) }
                         )
 
-                        MediaTools.GENERATE_IMAGE -> {
-                            val before = generatedImages.size
-                            val result = executeGenerateImage(
-                                container = container,
-                                settings = settings,
-                                prompt = MediaTools.argument(call.arguments, "prompt"),
-                                generated = generatedImages,
-                                stage = { stage -> publishStage(currentText, stage) }
-                            )
-                            // v0.0.126（issue #38）：生图当场落成会话附件，**不等
-                            // tool loop 结束**。旧实现在循环结束后才复制落库，
-                            // 模型拿着图继续讲几十秒，用户这边一直白着——
-                            // 「画完图第一时间没有渲染出来」正是这一段。
-                            // 落库即触发附件 Flow，气泡图片下一帧就出来。
-                            generatedImages.drop(before).forEach { path ->
-                                runCatching {
-                                    persistGeneratedImage(container, sessionId, assistantId, path)
-                                }
-                            }
-                            result
-                        }
-
                         // 资料库检索：与资料库页共用本地关键词检索。
                         com.mistakebook.data.library.LibraryTools.SEARCH -> {
                             val query = com.mistakebook.data.library.LibraryTools
@@ -686,7 +644,7 @@ class ChatGenerationService : Service() {
                                         "已绘制函数图像并插进回答正文：" +
                                             com.mistakebook.data.chat.PlotTools.summary(request.curves, plotted) +
                                             "。图像是按表达式精确采样算出来的，请直接依据它讲解，" +
-                                            "**不要再手写 SVG 重画**，也不要用生图工具。"
+                                            "**不要再手写 SVG 重画**。"
                                     }
 
                                     is com.mistakebook.math.FunctionPlotter.Result.Failed ->
@@ -751,26 +709,6 @@ class ChatGenerationService : Service() {
                 toolRound++
             }
 
-            // 生图工具产出的图：**存成会话附件**，不写进消息正文。
-            //
-            // 早先是往 content 里追加 `![](绝对路径)`，三个问题：
-            // ① 绝对路径进了正文，每次打开会话都要走一遍 Markdown 解析；
-            // ② 路径指向 filesDir/images/gen 的缓存文件，缓存清理后整条
-            //    会话的图变死链；③ 有用户反馈「生图后这个对话点进去就闪退」。
-            // 走附件：图复制到会话目录（删会话一并清理），渲染走已验证的
-            // 气泡图片路径，正文保持干净。
-            if (generatedImages.isNotEmpty()) {
-                // 兜底：正常情况下生图那一轮已经落库并从这里移除；
-                // 万一遗漏（旧路径/异常），这里补一次，仍保证只落一份。
-                generatedImages.toList().forEach { path ->
-                    runCatching {
-                        persistGeneratedImage(container, sessionId, assistantId, path)
-                    }
-                }
-                generatedImages.clear()
-                publishPreview()
-            }
-
             // 对话收尾后的记忆自动提取（v0.0.128，issue #42）。
             //
             // 两个前提：本轮用户那句话命中「长期信息」措辞闸门，且模型自己
@@ -817,10 +755,7 @@ class ChatGenerationService : Service() {
                 // 重启后用户看到的残缺回答与完整回答一模一样。
                 if (status == MessageStatus.DONE && wasTruncated) {
                     rounds.injectAnswer(ChatFinish.LENGTH_MARKER)
-                    repository.updateAssistantContent(
-                        assistantId,
-                        joinThinkingAndAnswer(rounds.answer, rounds.thinking, rounds.thinkingMillis)
-                    )
+                    flush()
                 }
                 repository.finishAssistantMessage(
                     id = assistantId,
@@ -954,39 +889,6 @@ class ChatGenerationService : Service() {
      * Key），渠道不在或失败则退 Tavily；直接选 Tavily 就只用 Tavily。
      */
     /**
-     * 把生图结果落到会话附件表：复制进会话目录 + 插一条 IMAGE 附件。
-     *
-     * 走附件而不是写正文的理由见调用处注释。附件路径是成熟的渲染路径
-     * （[com.mistakebook.ui.chat.ChatViewModel.loadBubbleImages] 直接出图），
-     * 且删会话时随目录一起清理。
-     */
-    private suspend fun persistGeneratedImage(
-        container: com.mistakebook.di.AppContainer,
-        sessionId: Long,
-        assistantId: Long,
-        sourcePath: String
-    ) {
-        val src = File(sourcePath)
-        if (!src.isFile || src.length() == 0L) return
-        val dir = container.files.chatDir(sessionId).apply { mkdirs() }
-        val target = File(dir, "gen_${System.currentTimeMillis()}_${src.name}")
-        src.copyTo(target, overwrite = true)
-        container.chatRepository.insertAttachment(
-            com.mistakebook.data.local.entities.ChatAttachment(
-                messageId = assistantId,
-                sessionId = sessionId,
-                kind = com.mistakebook.domain.AttachmentKind.IMAGE,
-                localPath = target.absolutePath,
-                fileName = "示意图.png",
-                mimeType = "image/png",
-                status = com.mistakebook.domain.AttachmentStatus.READY,
-                sizeBytes = target.length(),
-                createdAt = System.currentTimeMillis()
-            )
-        )
-    }
-
-    /**
      * 按模型给的 [index] 挑一张图；没给（或越界）就用最近的那张。
      *
      * 顺序与**附件清单**一致（按 id 升序 = 发出的先后），
@@ -1089,12 +991,6 @@ class ChatGenerationService : Service() {
     }
 
     /**
-     * 执行 `generate_image`：按模型给的英文 prompt 出一张示意图。
-     *
-     * 图落盘后记进 [generated]，循环结束会以 Markdown 接到回答末尾，
-     * 用户在气泡里直接看到。
-     */
-    /**
      * 执行 `ocr_image`：用 **MinerU** 把图里的文字读出来（就是以前那个
      * 预处理，只是现在由模型决定要不要读）。
      *
@@ -1158,44 +1054,6 @@ class ChatGenerationService : Service() {
             .firstOrNull { it.localPath == imageFile.absolutePath }
             ?: return
         runCatching { container.chatRepository.updateAttachmentOcr(target.id, text) }
-    }
-
-    private suspend fun executeGenerateImage(
-        container: com.mistakebook.di.AppContainer,
-        settings: com.mistakebook.data.prefs.SettingsSnapshot,
-        prompt: String?,
-        generated: MutableList<String>,
-        stage: (String) -> Unit
-    ): String {
-        if (prompt == null) return "生图未执行：参数缺少 prompt 字段，请给出英文描述后重试。"
-        if (!settings.imageConfigured) {
-            return "生图工具不可用：尚未在设置 → 生图设置里配置渠道。"
-        }
-        stage("正在生成示意图…")
-        val result = container.sceneImageGenerator.generate(
-            cacheKeySeed = "chat:$prompt",
-            systemPrompt = "",
-            userPrompt = prompt,
-            // 模型已经给了现成 prompt，不再让它自己改写一遍
-            imagePrompt = prompt
-        )
-        return when (result) {
-            is com.mistakebook.pipeline.SceneImageResult.Generated -> {
-                generated += result.file.absolutePath
-                "示意图已生成并显示给用户。请继续你的讲解，不要重复描述图片内容。"
-            }
-
-            is com.mistakebook.pipeline.SceneImageResult.Cached -> {
-                generated += result.file.absolutePath
-                "示意图已生成并显示给用户（命中缓存）。请继续你的讲解。"
-            }
-
-            is com.mistakebook.pipeline.SceneImageResult.NotConfigured ->
-                "生图工具不可用：尚未在设置 → 生图设置里配置渠道。"
-
-            is com.mistakebook.pipeline.SceneImageResult.Failed ->
-                "生图失败：${result.message}"
-        }
     }
 
     private suspend fun executeWebSearch(

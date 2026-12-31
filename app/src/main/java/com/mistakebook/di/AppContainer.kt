@@ -14,15 +14,12 @@ import com.mistakebook.data.repos.QuestionRepository
 import com.mistakebook.data.repos.SubjectRepository
 import com.mistakebook.data.repos.TagRepository
 import com.mistakebook.net.HttpFactory
-import com.mistakebook.net.ImageGenClient
 import com.mistakebook.net.llm.LlmApi
 import com.mistakebook.net.mineru.MineruApi
 import com.mistakebook.pipeline.LlmClient
 import com.mistakebook.pipeline.MineruClient
 import com.mistakebook.pipeline.RecognitionEngine
 import com.mistakebook.pipeline.RecognitionSubmitter
-import com.mistakebook.pipeline.SceneImageGenerator
-import com.mistakebook.util.ImageDiskCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,9 +37,6 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 /**
  * 手写依赖容器：单 Activity + Repository 架构下足够使用，避免引入 DI 框架依赖。
  */
-/** 生图任务的来源标识（同时用作 WorkManager 工作名的后缀）。 */
-const val SOURCE_WORDBOOK = "wordbook"
-const val SOURCE_POMODORO = "pomodoro"
 
 class AppContainer(context: Context) {
 
@@ -278,49 +272,6 @@ class AppContainer(context: Context) {
     }
 
     val llmClient: LlmClient by lazy { LlmClient(llmApi, usageStatsStore) }
-
-    /** 生图客户端（渠道由设置里配置，见 [com.mistakebook.data.prefs.ImageProfile]）。 */
-    val imageGenClient: ImageGenClient by lazy { ImageGenClient() }
-
-    /** 生图结果磁盘 LRU 缓存（filesDir/images/gen，上限 200 张，不进备份）。 */
-    val imageDiskCache: ImageDiskCache by lazy { ImageDiskCache(files.genImageDir) }
-
-    /**
-     * 两步生图编排：LLM 出场景 prompt → 生图 API 出图（单词场景图 / 详情页辅助图共用）。
-     */
-    val sceneImageGenerator: SceneImageGenerator by lazy {
-        SceneImageGenerator(llmClient, imageGenClient, imageDiskCache, settingsStore)
-    }
-
-    /**
-     * 海报生图：打卡海报（词库统计页 / 番茄钟统计页）共用。
-     *
-     * 两种模式：只生背景（文字本地画，数字准确）或整图交给生图模型。
-     */
-    val posterImageService: com.mistakebook.poster.PosterImageService by lazy {
-        com.mistakebook.poster.PosterImageService(imageGenClient, imageDiskCache, settingsStore)
-    }
-
-    /**
-     * 词库页的海报生图**后台任务状态**。
-     *
-     * 挂在 [appScope] 上（与应用同生命周期），这样用户离开页面后
-     * ViewModel 被销毁、状态也不会丢——回到页面还能看到任务已经完成。
-     */
-    val wordbookPosterMonitor: com.mistakebook.poster.PosterWorkMonitor by lazy {
-        com.mistakebook.poster.PosterWorkMonitor(appContext, appScope, SOURCE_WORDBOOK)
-    }
-
-    /**
-     * 番茄钟页的海报生图后台任务状态。
-     *
-     * 与 [wordbookPosterMonitor] 分开是因为两者用**不同的 WorkManager 工作名**
-     * （否则在词库页点一次生图会把番茄钟的任务 REPLACE 掉）。
-     */
-    val pomodoroPosterMonitor: com.mistakebook.poster.PosterWorkMonitor by lazy {
-        com.mistakebook.poster.PosterWorkMonitor(appContext, appScope, SOURCE_POMODORO)
-    }
-
 
     /**
      * 对话流式客户端。

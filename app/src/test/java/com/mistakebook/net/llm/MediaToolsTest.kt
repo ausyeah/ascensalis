@@ -76,33 +76,26 @@ class MediaToolsTest {
 
     @Test
     fun `工具按配置装配`() {
-        assertTrue(MediaTools.all(visionConfigured = false, imageConfigured = false).isEmpty())
+        assertTrue(MediaTools.all(visionConfigured = false, mineruConfigured = false).isEmpty())
         assertEquals(
             listOf(MediaTools.DESCRIBE_IMAGE),
-            MediaTools.all(visionConfigured = true, imageConfigured = false).map { it.function.name }
+            MediaTools.all(visionConfigured = true, mineruConfigured = false).map { it.function.name }
         )
         assertEquals(
-            listOf(MediaTools.GENERATE_IMAGE),
-            MediaTools.all(visionConfigured = false, imageConfigured = true).map { it.function.name }
+            listOf(MediaTools.OCR_IMAGE),
+            MediaTools.all(visionConfigured = false, mineruConfigured = true).map { it.function.name }
         )
         assertEquals(
-            listOf(MediaTools.DESCRIBE_IMAGE, MediaTools.GENERATE_IMAGE),
-            MediaTools.all(visionConfigured = true, imageConfigured = true).map { it.function.name }
+            listOf(MediaTools.DESCRIBE_IMAGE, MediaTools.OCR_IMAGE),
+            MediaTools.all(visionConfigured = true, mineruConfigured = true).map { it.function.name }
         )
     }
 
     @Test
-    fun `两个工具都声明了必填参数`() {
+    fun `识图与 OCR 工具都声明了必填参数`() {
         for (tool in MediaTools.all(true, true)) {
             val params = tool.function.parameters.toString()
             assertTrue(params.contains("required"))
         }
-    }
-
-    @Test
-    fun `生图工具描述里明确排除数学几何`() {
-        // 几何/函数图走 SVG，生图画不准——这条约束写在工具描述里，
-        // 是模型唯一的决策依据
-        assertTrue(MediaTools.generateImageTool().function.description.contains("SVG"))
     }
 }

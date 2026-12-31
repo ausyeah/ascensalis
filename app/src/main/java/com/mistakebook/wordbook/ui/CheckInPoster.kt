@@ -41,8 +41,7 @@ import java.util.Locale
 /**
  * 渲染一张 1080×1620 的打卡海报。
  *
- * v0.0.49 起统一走 [com.mistakebook.poster.PosterRenderer]：
- * 本地渲染、生图背景、整图生图三种模式共用同一套版式代码，
+ * 统一走 [com.mistakebook.poster.PosterRenderer] 的本地渲染版式，
  * 免得「词库打卡」和「番茄打卡」两套画法越走越偏。
  */
 fun renderCheckInPoster(

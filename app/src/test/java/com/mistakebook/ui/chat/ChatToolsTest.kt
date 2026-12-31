@@ -7,31 +7,27 @@ import org.junit.Test
 import com.mistakebook.R
 
 /**
- * 历史对话页的「能力入口」与「置顶」（v0.0.96）。
+ * 历史对话页的「能力入口」与「置顶」（v0.0.160 收敛为三项）。
  *
- * 用户要求：进历史页，左上角是应用签名，下面是几个功能入口（拍题、翻译、
- * 批改、绘图、讲解、生成图片）**及相关情况**，再下面才是历史对话，
+ * 用户要求：进历史页，左上角是应用签名，下面是功能入口（拍照讲解、
+ * 英语翻译、题目批改）**及相关情况**，再下面才是历史对话，
  * 长按可置顶 / 重命名 / 删除。
  *
- * 「相关情况」是最容易被省掉的部分：把六个入口做成一排漂亮按钮并不难，
- * 难的是让用户知道**为什么点了没反应**——没配模型就去点「英语翻译」，
- * 看到的是一条发送失败。所以这里钉住的是可用性的判定规则。
+ * 「相关情况」是最容易被省掉的部分：让用户知道**为什么点了没反应**——
+ * 没配模型就去点「英语翻译」，看到的是一条发送失败。所以这里钉住的是
+ * 可用性的判定规则。
  */
 class ChatToolsTest {
 
     @Test
-    fun `六个入口一个不多一个不少`() {
-        // v0.0.121（issue #36）：批改从输入栏开关升级成对话历史独立入口
-        // v0.0.144（issue #54）：加「函数画图」——内置固定画布的计算器，
-        // 与「绘图生图」并列在同一个抽屉菜单里。
-        assertEquals(6, ChatTool.entries.size)
+    fun `三个入口一个不多一个不少`() {
+        // v0.0.160：作文批改合并进题目批改；函数绘图改为模型工具；
+        // AI 生图整体移除。左侧只保留三项。
+        assertEquals(3, ChatTool.entries.size)
         listOf(
             R.string.chat_tool_photo,
             R.string.chat_tool_translate,
-            R.string.chat_tool_essay,
-            R.string.chat_tool_grade,
-            R.string.chat_tool_diagram,
-            R.string.chat_tool_plot
+            R.string.chat_tool_grade
         ).forEach { res ->
             assertTrue(
                 "入口文案必须在清单里（res=$res）",
@@ -46,18 +42,12 @@ class ChatToolsTest {
 
     @Test
     fun `每个预填入口都有隐藏指令且不为空`() {
-        // 手动入口（函数画图）例外：它不预填提示词，是打开自己的画布页面，
-        // 所以没有指令是**对的**，不是「功能没接上」。
-        ChatTool.entries.filter { !it.manual }.forEach { tool ->
+        ChatTool.entries.forEach { tool ->
             assertTrue(
                 "${tool.name} 的隐藏指令不能为空——空指令等于功能没接上",
                 tool.instruction.isNotBlank()
             )
         }
-        assertTrue(
-            "函数画图必须是手动入口（本机算图，不预填提示词）",
-            ChatTool.PLOT.manual
-        )
     }
 
     @Test
@@ -66,8 +56,7 @@ class ChatToolsTest {
         // 写上「请把下面的内容…」以外的 UI 措辞，也轮不到这里管——
         // 这里钉的是更实际的回归：指令被误改成以用户口吻开头，
         // 发出去就成了用户「说过」的话。
-        // 手动入口（函数画图）没有指令——它不是预填提示词，是打开画布页面
-        ChatTool.entries.filter { !it.manual }.forEach { tool ->
+        ChatTool.entries.forEach { tool ->
             assertFalse(
                 "${tool.name} 的指令必须以模式声明开头（【…模式】），不能像用户说的话",
                 !tool.instruction.trimStart().startsWith("【")
@@ -76,12 +65,10 @@ class ChatToolsTest {
     }
 
     @Test
-    fun `要拍照的入口有四个`() {
-        // 拍题讲解 / 英语翻译 / 作文批改 / 题目批改都从一张照片开始
-        // （v0.0.121 题目批加入，「先拍题目，再拍答案」与作文批改同款）；
-        // 只有绘图生图是纯文字/纯生成，不该拉起相机
+    fun `要拍照的入口有三个`() {
+        // 拍题讲解 / 英语翻译 / 题目批改（含作文）都从一张照片开始
         assertEquals(
-            setOf(ChatTool.PHOTO, ChatTool.TRANSLATE, ChatTool.ESSAY, ChatTool.GRADE),
+            setOf(ChatTool.PHOTO, ChatTool.TRANSLATE, ChatTool.GRADE),
             ChatTool.entries.filter { it.needsCamera }.toSet()
         )
     }
@@ -121,21 +108,15 @@ class ChatToolsTest {
 
     @Test
     fun `没配模型时预填入口都提示需配模型`() {
-        // 函数画图是本机算图，不需要模型：没配 Key 也照样能画（这正是
-        // 手动入口存在的意义——模型限流或没配 Key 时图照样出得来）。
-        ChatTool.entries.filter { !it.manual }.forEach { tool ->
+        ChatTool.entries.forEach { tool ->
             assertEquals(ChatToolBlock.NEEDS_LLM, tool.blockReason(llmConfigured = false, ocrConfigured = true))
         }
-        assertEquals(
-            ChatToolBlock.READY,
-            ChatTool.PLOT.blockReason(llmConfigured = false, ocrConfigured = false)
-        )
     }
 
     @Test
     fun `配了模型没配识别时只有拍题受影响`() {
-        // 翻译 / 批改 / 绘图生图都不依赖 OCR，识别没配不该连坐；
-        // 拍题讲解要读照片，识别没配就是真的用不了
+        // 翻译不依赖 OCR，识别没配不该连坐；拍题讲解与题目批改都要读照片，
+        // 识别没配就是真的用不了
         ChatTool.entries.filter { !it.needsOcr }.forEach { tool ->
             assertEquals(ChatToolBlock.READY, tool.blockReason(llmConfigured = true, ocrConfigured = false))
         }

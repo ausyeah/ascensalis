@@ -138,8 +138,17 @@ internal fun SwipeActionBlock(
             .fillMaxHeight()
             .clip(shape)
             .background(color)
-            // 滑开前点不到这里（被卡片挡住），显式禁用更保险
-            .clickable(enabled = enabled, onClick = onClick),
+            // 滑开前点不到这里（被卡片挡住）；**禁用时连 pointerInput 都不挂**。
+            //
+            // v0.0.160：`clickable(enabled = false)` 仍会留下一个 pointerInput
+            // 节点参与命中测试。错题卡右滑预览时，这一层虽然 alpha=0、视觉上
+            // 完全不可见，却压在原题图上层（所以点在图片右侧仍会先命中它），
+            // 导致预览层的左滑手势根本收不到事件，冒泡给门户 Pager 变成切页。
+            // 用 `then(if (enabled)...)` 把禁用态的指针节点整个摘掉，
+            // 事件才能落到下面的原题预览层。
+            .then(
+                if (enabled) Modifier.clickable(onClick = onClick) else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
         Column(

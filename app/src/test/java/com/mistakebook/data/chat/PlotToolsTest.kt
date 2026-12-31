@@ -77,9 +77,9 @@ class PlotToolsTest {
         assertTrue(PlotTools.handles("plot_function"))
         assertFalse(PlotTools.handles("calculator"))
         assertTrue(
-            "描述里必须写清「这是精确绘图、别手写 SVG、别用生图」——模型按描述做决策",
+            "描述里必须写清「这是精确绘图、别手写 SVG」——模型按描述做决策",
             tool.function.description.contains("必须调用本工具") &&
-                tool.function.description.contains("生图")
+                tool.function.description.contains("不要手写 SVG")
         )
     }
 

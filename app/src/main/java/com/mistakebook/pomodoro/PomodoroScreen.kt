@@ -157,9 +157,7 @@ fun PomodoroScreen(container: AppContainer) {
             dao = c.pomodoroDao,
             subjectDao = c.subjectDao,
             timer = c.pomodoroTimer,
-            subjectsFlow = c.subjectsFlow,
-            posterImageService = c.posterImageService,
-            posterWorkMonitorRef = c.pomodoroPosterMonitor
+            subjectsFlow = c.subjectsFlow
         )
     }
     val state by viewModel.ui.collectAsStateWithLifecycle()
@@ -264,11 +262,6 @@ fun PomodoroScreen(container: AppContainer) {
                         onShiftDay = viewModel::shiftSingleDay,
                         onResetStats = viewModel::resetStats,
                         onManualEntry = { viewModel.openManualEntry() },
-                        onGeneratePoster = { mode ->
-                            viewModel.generateFocusPoster(mode)
-                        },
-                        posterWorkMonitor = viewModel.posterWorkMonitor,
-                        onPosterFailed = { message -> viewModel.showPosterError(message) },
                         onImportCsv = {
                             csvLauncher.launch(
                                 arrayOf(

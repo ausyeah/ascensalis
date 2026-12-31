@@ -11,7 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
- * 多模态工具：识图（[DESCRIBE_IMAGE]）与生图（[GENERATE_IMAGE]）。
+ * 多模态工具：识图（[DESCRIBE_IMAGE]）与 OCR（[OCR_IMAGE]）。
  *
  * ## 为什么做成工具而不是「每轮都塞」
  *
@@ -25,13 +25,10 @@ import kotlinx.serialization.json.put
  * question 参数），结果只进上下文、不直接糊在界面上；识图能力由用户在
  * 设置里单独配一套模型提供（也可用既有的 MinerU）。
  *
- * 生图同理：模型判断「这里画个图更好懂」时自己调，
- * 图以 Markdown 图片的形式出现在回答里。
  */
 object MediaTools {
 
     const val DESCRIBE_IMAGE = "describe_image"
-    const val GENERATE_IMAGE = "generate_image"
 
     /** 走 OCR 服务（MinerU）的识图工具：读**文字**，不是理解画面。 */
     const val OCR_IMAGE = "ocr_image"
@@ -74,32 +71,6 @@ object MediaTools {
                     }
                 )
                 put("required", buildJsonArray { add(JsonPrimitive("question")) })
-            }
-        )
-    )
-
-    fun generateImageTool(): LlmTool = LlmTool(
-        function = ToolFunction(
-            name = GENERATE_IMAGE,
-            description = "根据一段英文描述生成一张示意图，用于帮助理解。" +
-                "仅当一张图确实比文字更好懂时才调用（场景示意、结构示意、流程示意）；" +
-                "数学公式、几何图形、函数图像不要生图——那些应该由你直接给出 SVG 或推导。" +
-                "prompt 用英文，不超过 50 个词。",
-            parameters = buildJsonObject {
-                put("type", "object")
-                put(
-                    "properties",
-                    buildJsonObject {
-                        put(
-                            "prompt",
-                            buildJsonObject {
-                                put("type", "string")
-                                put("description", "英文描述，50 词以内")
-                            }
-                        )
-                    }
-                )
-                put("required", buildJsonArray { add(JsonPrimitive("prompt")) })
             }
         )
     )
@@ -152,17 +123,14 @@ object MediaTools {
      * 按当前配置组装要下发给模型的媒体工具。
      *
      * - 识图工具：当前大模型可读图时才提供；
-     * - 生图工具：配了生图渠道就给；
      * - OCR 工具：配了 MinerU Key 就给（它就是 MinerU，只是从「每图必跑的
      *   预处理」变成了模型按需调用的工具）。
      */
     fun all(
         visionConfigured: Boolean,
-        imageConfigured: Boolean,
         mineruConfigured: Boolean = false
     ): List<LlmTool> = buildList {
         if (visionConfigured) add(describeImageTool())
-        if (imageConfigured) add(generateImageTool())
         if (mineruConfigured) add(ocrImageTool())
     }
 

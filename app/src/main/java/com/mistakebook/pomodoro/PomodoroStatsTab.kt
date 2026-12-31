@@ -166,21 +166,7 @@ internal fun StatsTab(
     onShiftDay: (Long) -> Unit,
     onResetStats: () -> Unit,
     onImportCsv: () -> Unit,
-    onManualEntry: () -> Unit,
-    /**
-     * 生成「今日专注」打卡海报。
-     *
-     * 与词库统计页的「打卡海报」共用同一条流水线（本地渲染 / 背景图生图 /
-     * 整图生图），只是数据口径不同。
-     *
-     * 生图走**后台任务**（WorkManager）：这里只负责「发起」，
-     * 进度与结果由 [posterWorkMonitor] 广播（见 [com.mistakebook.poster.rememberPosterWorkHandler]）。
-     */
-    onGeneratePoster: (mode: com.mistakebook.poster.PosterImageMode) -> Unit = { },
-    /** 海报生图后台任务的监视器（界面用它订阅状态）。 */
-    posterWorkMonitor: com.mistakebook.poster.PosterWorkMonitor? = null,
-    /** 后台任务失败时的提示回调。 */
-    onPosterFailed: (String) -> Unit = { }
+    onManualEntry: () -> Unit
 ) {
     var confirmReset by remember { mutableStateOf(false) }
     // 翻页位置留在 LazyColumn 的 state 里：切去计时页再回来，
@@ -476,7 +462,7 @@ internal fun StatsTab(
 
         // ---- 今日专注打卡海报（v0.0.49）----
         //
-        // 与词库统计页的「打卡海报」是同一套东西：本地渲染 / 生图背景 / 整图生图。
+        // 与词库统计页的「打卡海报」是同一套东西：本地 Canvas 渲染。
         // 这里讲的是**专注**，那边讲的是**背单词**。
         item {
             val context = LocalContext.current
@@ -495,23 +481,12 @@ internal fun StatsTab(
                 }
             }
 
-            // 生图走**后台任务**：离开页面照跑，回来能取回结果。
-            val posterWork = posterWorkMonitor?.let { monitor ->
-                com.mistakebook.poster.rememberPosterWorkHandler(
-                    monitor = monitor,
-                    onBitmap = { bitmap -> scope.launch { saveAndShare(bitmap) } },
-                    onFailed = { message -> onPosterFailed(message) }
-                )
-            }
-            val generating = posterWork?.value is com.mistakebook.poster.PosterWorkState.Running
-
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // stringResource 只能在组合期取：先拿好文案再进协程。
                 val posterStatsHeader = stringResource(R.string.poster_stats_header)
                 val posterFooterBrand = stringResource(R.string.poster_footer_brand)
                 OutlinedButton(
                     onClick = {
-                        if (generating) return@OutlinedButton
                         scope.launch {
                             val bitmap = withContext(Dispatchers.Default) {
                                 com.mistakebook.poster.PosterRenderer.render(
@@ -525,7 +500,6 @@ internal fun StatsTab(
                             saveAndShare(bitmap)
                         }
                     },
-                    enabled = !generating,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
@@ -540,61 +514,6 @@ internal fun StatsTab(
                     Text(stringResource(R.string.poster_checkin_today_btn))
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        if (generating) return@OutlinedButton
-                        onGeneratePoster(com.mistakebook.poster.PosterImageMode.BACKGROUND)
-                    },
-                    enabled = !generating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (generating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_bg_generating))
-                    } else {
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_checkin_with_bg))
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        if (generating) return@OutlinedButton
-                        onGeneratePoster(com.mistakebook.poster.PosterImageMode.FULL)
-                    },
-                    enabled = !generating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (generating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_generating))
-                    } else {
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.poster_checkin_btn))
-                    }
-                }
-
-                if (generating) {
-                    Text(
-                        text = stringResource(R.string.poster_bg_notice),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
 

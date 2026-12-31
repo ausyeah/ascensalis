@@ -961,6 +961,50 @@ private fun SwipeableQuestionCard(
                         } else 0f
                         alpha = swipeRevealContentAlpha(progress)
                     }
+                    // v0.0.160（手势缺陷修复）：预览态必须自己消费横向手势。
+                    //
+                    // 根因：右滑看图时，卡片被位移到右侧、只剩一条窄边，
+                    // 屏幕上绝大部分可见区域是**这一层原题图**。旧实现的
+                    // 横向手势监听只挂在被位移的卡片层上，从图片区域起手
+                    // 的左滑没人认领，事件冒泡到门户的 HorizontalPager，
+                    // 于是「左滑收起」变成了「跳到背单词页」。
+                    //
+                    // 现在预览层在横向占优时认领并消费：左滑松手只收起卡片；
+                    // 纵向占优则让位给列表滚动；点击仍交给下面的 clickable。
+                    .pointerInput(previewing, imageRevealPx) {
+                        if (!previewing) return@pointerInput
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var accX = 0f
+                            var accY = 0f
+                            var claimed = false
+                            val slop = viewConfiguration.touchSlop
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) break
+                                    // 列表滚动 / 点击已经接手：立即让位
+                                    if (event.changes.any { it.isConsumed }) break
+                                    val change = pressed.first()
+                                    accX += change.positionChange().x
+                                    accY += change.positionChange().y
+                                    if (!claimed && (abs(accX) > slop || abs(accY) > slop)) {
+                                        if (shouldClaimCardSwipe(accX, accY)) {
+                                            claimed = true
+                                        } else {
+                                            break
+                                        }
+                                    }
+                                    if (claimed) change.consume()
+                                }
+                            } finally {
+                                // 左滑（无论起点在图片哪个位置）只收起预览；
+                                // 右滑保持原状，不触发任何页面切换。
+                                if (claimed && accX < 0f) close()
+                            }
+                        }
+                    }
                     // 点图看大图（v0.0.142 用户：「单击放大这个图片全屏看，
                     // 跟对话图片一样，点一下退出，可以放大」）——复用
                     // FullScreenImageDialog（双指缩放/拖动/长按存图/点一下退出）。

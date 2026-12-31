@@ -198,13 +198,7 @@ fun ChatScreen(
     /** 右上角：开一条临时对话，退出即删（v0.0.96）。 */
     onNewTemporaryConversation: () -> Unit = {},
     /** 抽屉底部「已归档对话」（v0.0.127，issue #41）。 */
-    onOpenArchivedSessions: () -> Unit = {},
-    /**
-     * 抽屉里的「函数画图」（v0.0.144）：打开全屏函数计算器。
-     *
-     * 传的是**会话 id**：计算器页的「存到对话」得知道图往哪儿写。
-     */
-    onOpenPlotter: (Long) -> Unit = {}
+    onOpenArchivedSessions: () -> Unit = {}
 ) {
     val viewModel = containerViewModel(
         container = container,
@@ -234,14 +228,6 @@ fun ChatScreen(
     // 后者在 lifecycle-runtime-compose 里，本项目没引这个依赖（零新增依赖）。
     val state by viewModel.state.collectAsState()
 
-    // 抽屉里的手动入口（函数画图）要**先有一条会话**再跳过去：计算器页存图
-    // 得有会话可写。会话列表的 ViewModel 与抽屉自己用的是同一个实例
-    // （同 owner、同默认 key），startFreeSession 的口径也一致
-    // ——复用已存在的空自由会话，连点几下不会多出一堆空对话。
-    val listViewModel = containerViewModel(container) { c ->
-        ChatListViewModel(c.chatRepository, c.database.questionDao())
-    }
-
     // AI 流式输出期间保持屏幕常亮（用户反馈：会话正在输出时因「长时间无操作」被息屏）。
     // 一次回答经常几十秒，用户全程在读、不需要碰屏幕，系统却按无操作掐屏，阅读被打断。
     // FLAG_KEEP_SCREEN_ON 是窗口级标志：只在 streaming 期间置位，结束/离开页面即清除，
@@ -264,7 +250,7 @@ fun ChatScreen(
     )
 
     val latestMessageKey = state.messages.lastOrNull()?.id
-    val coordinator = rememberAutoScrollEffect(listState, latestMessageKey)
+    val coordinator = rememberAutoScrollEffect(listState, latestMessageKey, state.sendEpoch)
 
     // 「翻上去别动」（v0.0.96，学习 NovelForge）：用户离开底部看历史时，
     // 冻结流式预览——reverseLayout 下最后一条长高会把上面所有内容顶走，
@@ -365,7 +351,7 @@ fun ChatScreen(
         viewModel.installInstruction(mine.instruction)
     }
 
-    // ② 拍题 / 翻译 / 作文批改要先拍照：会话就绪后自动拉起相机。
+    // ② 拍题 / 翻译 / 题目批改要先拍照：会话就绪后自动拉起相机。
     //    **开不开相机由入口本身决定**（mine.tool.needsCamera），不是某个抄过来的开关。
     //    「拉起相机」必须**用掉即焚**（launchedCamera）：这条 effect 的 key 含
     //    state.loading / sessionId，从相机返回时页面重建，条件一成立就会再拉一次——
@@ -384,7 +370,7 @@ fun ChatScreen(
     //    用户自己按了发送——否则之后随手选一张图就会被静默发出去。
     LaunchedEffect(pendingTool, state.pendingAttachments) {
         val mine = pendingTool?.takeIf { it.sessionId == state.sessionId } ?: return@LaunchedEffect
-        // 自动发送只属于「拍完就发」的入口（拍题 / 作文批改）
+        // 自动发送只属于「拍完就发」的入口（拍题 / 翻译 / 题目批改）
         if (!mine.tool.needsCamera) return@LaunchedEffect
         val pending = state.pendingAttachments
         if (pending.isEmpty()) return@LaunchedEffect
@@ -524,13 +510,6 @@ fun ChatScreen(
                     drawerState = drawerState,
                     snackbarHostState = snackbarHost,
                     onOpenSession = onOpenSession,
-                    // 「函数画图」是本机算图：它不预填提示词，也不该等模型，
-                    // 所以不走 pendingTool 那条路——只把会话建出来，交给计算器页。
-                    onOpenPlotPicker = {
-                        listViewModel.startFreeSession { newSessionId ->
-                            onOpenPlotter(newSessionId)
-                        }
-                    },
                     onOpenArchivedSessions = onOpenArchivedSessions
                 )
             }
@@ -576,14 +555,10 @@ fun ChatScreen(
                     // 「不想留在历史里」的问题。普通新对话的入口在首页与历史页。
                     IconButton(onClick = onNewTemporaryConversation) {
                         Icon(
-                            // v0.0.128（issue #47）：虚线圆环在 24dp 下只剩一圈
-                            // 毛刺。换「圆角方框 + 铅笔」的新对话图标
-                            // （ChatGPT 手机端同款语义），干净得多。
-                            //
-                            // v0.0.129（issue #49）：tint 与左边统一为 onSurface——
-                            // 左边用默认内容色、右边显式灰一档，并排时右边明显发虚，
-                            // 也是「风格不一致」的一半。
-                            painter = painterResource(R.drawable.ic_new_chat),
+                            // v0.0.160：临时对话改回**虚线对话气泡**——与左侧
+                            // 菜单钮同一线宽、同一 tint，语义上「一条临时对话」
+                            // 比「新对话方框」更准确。
+                            painter = painterResource(R.drawable.ic_temp_chat_bubble),
                             contentDescription = stringResource(R.string.chat_temporary_new),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(24.dp)
@@ -909,9 +884,8 @@ private fun TemporaryChatBanner() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                // v0.0.129（issue #49）：横幅里也别再用那枚虚线圆环，
-                // 与顶栏统一成「圆角方框 + 铅笔」。
-                painter = painterResource(R.drawable.ic_new_chat),
+                // 与顶栏统一：虚线对话气泡。
+                painter = painterResource(R.drawable.ic_temp_chat_bubble),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)

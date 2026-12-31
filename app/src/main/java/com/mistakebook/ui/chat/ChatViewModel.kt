@@ -156,6 +156,15 @@ data class ChatUiState(
 
     val isStreaming: Boolean = false,
 
+    /**
+     * 「用户主动发送」计数器（v0.0.160）：每次发送 +1。
+     *
+     * 界面必须监听它而不是只听最新消息 id：用户发送那一刻，最新一条还是
+     * 上一轮的回答——id 没有变化。只有这个计数器能表达「这次是用户按了
+     * 发送，无论他翻到多深都要回到最新」。
+     */
+    val sendEpoch: Long = 0,
+
     /** 当前会话是否为临时对话（v0.0.112）：界面据此挂出归档提示横幅。 */
     val temporary: Boolean = false,
 
@@ -998,6 +1007,10 @@ class ChatViewModel(
             return
         }
 
+        // 用户主动发送：先把界面拉回底部——哪怕他此刻正翻在很久以前的历史里。
+        // 放在协程外面，点击当帧就能响应；不必等模型配置校验完成。
+        _state.value = _state.value.copy(sendEpoch = _state.value.sendEpoch + 1)
+
         viewModelScope.launch {
             val profile = settingsStore.settings.first().activeProfile
             if (profile == null || !profile.isConfigured()) {
@@ -1096,7 +1109,6 @@ class ChatViewModel(
                 text = messageText,
                 attachments = ready.mapNotNull { it.prepared },
                 isRetry = false,
-                grading = forceGrading,
                 libraryPaths = libraryPaths
             )
         }
@@ -1202,8 +1214,6 @@ class ChatViewModel(
         text: String,
         attachments: List<PreparedAttachment>,
         isRetry: Boolean,
-        /** 手写过程批改模式（T13）：true 时向题目上下文注入批改指令。 */
-        grading: Boolean = false,
         /** @资料库 选中的文件路径；透传给生成服务，不进气泡、不落库。 */
         libraryPaths: List<String> = emptyList()
     ) {
@@ -1279,9 +1289,8 @@ class ChatViewModel(
             supportsVision = effectiveProfile.supportsVision,
             visionToolAvailable = settingsStore.snapshotNow().llmConfigured,
             ocrToolAvailable = settingsStore.snapshotNow().ocrConfigured,
-            // 批改指令与题目上下文拼进同一条 system 消息（ChatRepository）；
-            // 不开批改时传空串——普通对话的上下文与 v0.0.33 逐字一致
-            gradingInstruction = if (grading) ChatPrompts.GRADING_INSTRUCTION else ""
+            // 批改规则由「题目批改」入口注入的 ChatToolPrompts.GRADE 提供；
+            // 这里不再传任何旧批改指令，避免同一请求叠加两套冲突规则。
         )
         _state.value = _state.value.copy(
             omittedCount = context.omittedCount,
@@ -1332,11 +1341,10 @@ class ChatViewModel(
         text: String,
         attachments: List<PreparedAttachment>,
         isRetry: Boolean,
-        grading: Boolean = false,
         libraryPaths: List<String> = emptyList()
     ) {
         try {
-            runOnce(profile, text, attachments, isRetry, grading, libraryPaths)
+            runOnce(profile, text, attachments, isRetry, libraryPaths)
         } catch (cancelled: CancellationException) {
             resetGenerationState()
             throw cancelled
@@ -1674,36 +1682,6 @@ class ChatViewModel(
 
     fun notifyCopied() {
         viewModelScope.launch { _events.send(ChatEvent.Copied) }
-    }
-
-    /**
-     * 手动函数画图（v0.0.144，issue #54 的手动入口）：本机算好的图，按
-     * 「一问一答」两条消息写进会话。
-     *
-     * 写用户那一句是有原因的：会话标题取自第一条用户消息（空会话会在列表里
-     * 显示成「未命名对话」），而且以后翻会话时得看得出当时画的是什么。
-     *
-     * [onInserted] 在**两条都落库之后**才回调，是给函数计算器页做「存完回会话」
-     * 的导航用的：那里一导航这一页就被销毁，viewModelScope 跟着取消——
-     * 先跳走的话这两条消息可能一条都没写完。
-     */
-    fun insertPlotExchange(
-        sessionId: Long,
-        request: com.mistakebook.math.FunctionPlotter.Request,
-        plotted: com.mistakebook.math.FunctionPlotter.Result.Ok,
-        onInserted: () -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            repository.insertUserMessage(
-                sessionId,
-                com.mistakebook.data.chat.PlotMessages.userText(request)
-            )
-            repository.insertAssistantMessage(
-                sessionId,
-                com.mistakebook.data.chat.PlotMessages.assistantContent(request, plotted)
-            )
-            onInserted()
-        }
     }
 
     fun deleteMessage(id: Long) {

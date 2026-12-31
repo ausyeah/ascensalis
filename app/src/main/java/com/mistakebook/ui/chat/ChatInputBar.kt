@@ -74,7 +74,6 @@ import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -111,6 +110,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import android.content.ClipData
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
@@ -263,6 +263,10 @@ internal fun ChatInputBar(
                 )
             )
 
+            // 输入框与操作条之间留出明确间距：旧版主按钮紧贴输入框上沿，
+            // 在窄屏/大字号下看起来像被输入框压住。
+            Spacer(Modifier.height(spacing.sm))
+
             // 下段：操作条
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // 附件在最左（用户点名：最左边是 +，右边那个加号不要了）
@@ -335,40 +339,70 @@ internal fun ChatInputBar(
                     },
                     modelAvailable = modelAvailable
                 )
-                FilledIconButton(
-                    onClick = {
-                        when (action) {
-                            ChatPrimaryAction.SEND -> onSend()
-                            ChatPrimaryAction.STOP -> onStop()
-                            ChatPrimaryAction.STEER -> onSteer()
-                        }
+                // v0.0.160：视觉尺寸缩到 36dp，但外层仍保留 48dp 触控区。
+                // 旧版 48dp 实心按钮在输入框右侧显得笨重，且紧贴上沿。
+                // 注意：48dp 必须是真正的点击目标（clickable 挂在外层），
+                // 内层 36dp 只是视觉圆底；否则可点区域仍只有 36dp。
+                val primaryEnabled = chatPrimaryEnabled(
+                    action = action,
+                    hasInput = text.isNotBlank(),
+                    hasReadyAttachment = attachments.any {
+                        it.status == com.mistakebook.domain.AttachmentStatus.READY
                     },
-                    enabled = chatPrimaryEnabled(
-                        action = action,
-                        hasInput = text.isNotBlank(),
-                        hasReadyAttachment = attachments.any {
-                            it.status == com.mistakebook.domain.AttachmentStatus.READY
-                        },
-                        modelAvailable = modelAvailable
-                    ),
-                    modifier = Modifier.size(spacing.control)
-                ) {
-                    Icon(
-                        imageVector = if (streaming && action != ChatPrimaryAction.STEER) {
-                            Icons.Default.Stop
-                        } else {
-                            // 发送改成向上箭头：横向的 Send 箭头在窄栏里像「转发」，
-                            // 向上的箭头才像「把这一句递上去」
-                            Icons.Filled.ArrowUpward
-                        },
-                        contentDescription = stringResource(
+                    modelAvailable = modelAvailable
+                )
+                Box(
+                    modifier = Modifier
+                        .size(spacing.control)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = primaryEnabled,
+                            role = Role.Button
+                        ) {
                             when (action) {
-                                ChatPrimaryAction.SEND -> R.string.chat_send
-                                ChatPrimaryAction.STOP -> R.string.chat_stop
-                                ChatPrimaryAction.STEER -> R.string.chat_steer
+                                ChatPrimaryAction.SEND -> onSend()
+                                ChatPrimaryAction.STOP -> onStop()
+                                ChatPrimaryAction.STEER -> onSteer()
                             }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(
+                                color = if (primaryEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                },
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (streaming && action != ChatPrimaryAction.STEER) {
+                                Icons.Default.Stop
+                            } else {
+                                // 发送改成向上箭头：横向的 Send 箭头在窄栏里像「转发」，
+                                // 向上的箭头才像「把这一句递上去」
+                                Icons.Filled.ArrowUpward
+                            },
+                            contentDescription = stringResource(
+                                when (action) {
+                                    ChatPrimaryAction.SEND -> R.string.chat_send
+                                    ChatPrimaryAction.STOP -> R.string.chat_stop
+                                    ChatPrimaryAction.STEER -> R.string.chat_steer
+                                }
+                            ),
+                            tint = if (primaryEnabled) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            },
+                            modifier = Modifier.size(20.dp)
                         )
-                    )
+                    }
                 }
             }
         }

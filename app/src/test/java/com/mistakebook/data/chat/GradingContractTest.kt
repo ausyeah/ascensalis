@@ -1,104 +1,129 @@
 package com.mistakebook.data.chat
 
+import com.mistakebook.domain.ChatRole
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * T13 手写过程批改的契约守护。
+ * 题目批改（含作文）的最终 system 上下文契约。
  *
- * 三条容易在后续改动里被悄悄破坏的性质，各用两类证据钉死：
- * - **指令原文**：四节标题与「疑似识别错误」处置必须在提示词里
- *   （运行时直接读 ChatPrompts 常量）；
- * - **注入点**：批改指令只能经 buildContext 的 gradingInstruction 参数
- *   进题目上下文，普通对话传空串（源码契约）；
- * - **分流存在**：发送前的图片校验与强制 OCR 必须在 ViewModel 里
- *   （源码契约，ViewModel 依赖链过重无法实例化）。
+ * 这里不再只断言两段提示词源文本，而是走生产代码同一套纯函数：
+ * [ChatSystemContext.build] → [ChatContextAssembler.assemble]，
+ * 直接检查**真正发给模型的那条 system 消息**只有一套批改规则，
+ * 且作文评分要求（总分 / 小分 / 扣分依据 / 改进建议）没有丢失。
  */
 class GradingContractTest {
 
     @Test
-    fun `批改指令包含四节输出要求`() {
-        val g = ChatPrompts.GRADING_INSTRUCTION
-        // 四个小节标题原文照抄产品需求
-        listOf(
-            "步骤判定",
-            "首个错误步骤",
-            "正确思路",
-            "针对性建议"
-        ).forEach { section ->
-            assertTrue("批改指令缺少小节：$section", g.contains(section))
+    fun `最终 system 上下文只包含一套批改规则`() {
+        val finalSystem = assembledSystemText()
+
+        assertEquals(
+            "同一请求只允许出现一次题目批改模式指令",
+            1,
+            Regex("【题目批改模式】").findAll(finalSystem).count()
+        )
+        assertFalse(
+            "旧的手写过程批改指令不得再拼进最终上下文",
+            finalSystem.contains("【解题过程批改模式】")
+        )
+        assertFalse(
+            "旧的强制四段结构不得再出现",
+            finalSystem.contains("首个错误步骤")
+        )
+    }
+
+    @Test
+    fun `作文评分要求出现在最终 system 上下文`() {
+        val finalSystem = assembledSystemText()
+
+        assertTrue("必须包含作文分支", finalSystem.contains("英语作文"))
+        assertTrue(
+            "必须按用户提供的题目要求逐条核对",
+            finalSystem.contains("必须按用户提供的题目要求逐条核对")
+        )
+        assertTrue("必须要求总分", finalSystem.contains("总分"))
+        assertTrue("必须要求三维小分", finalSystem.contains("内容、语言、结构三维小分"))
+        assertTrue("必须要求扣分依据", finalSystem.contains("扣分依据"))
+        assertTrue("必须要求改进建议", finalSystem.contains("改进建议"))
+        listOf("中考", "高考", "考研", "读后续写").forEach { stage ->
+            assertTrue("作文评分学段缺失：$stage", finalSystem.contains(stage))
         }
     }
 
     @Test
-    fun `批改指令约束只依据给定材料且不臆造`() {
-        val g = ChatPrompts.GRADING_INSTRUCTION
-        assertTrue(g.contains("只依据我提供的题干、答案、解析和他写的内容判断"))
-        assertTrue(g.contains("不许臆造他没写的步骤"))
-    }
-
-    @Test
-    fun `批改指令要求标注疑似识别错误且不拒批`() {
-        val g = ChatPrompts.GRADING_INSTRUCTION
-        assertTrue(g.contains("（疑似识别错误）"))
-        assertTrue(g.contains("不要因此拒批"))
-    }
-
-    @Test
-    fun `批改指令经 buildContext 参数注入且普通对话可传空`() {
-        val src = readSource("ChatRepository.kt", "src/main/java/com/mistakebook/data/repos/ChatRepository.kt")
-        assertTrue(
-            "buildContext 必须有 gradingInstruction 参数（默认空串 = 普通对话零注入）",
-            src.contains("gradingInstruction: String = \"\"")
-        )
-        assertTrue(
-            "批改指令必须拼进题目上下文所在的 system 消息",
-            src.contains("append(gradingInstruction)")
-        )
-    }
-
-    @Test
-    fun `发送分流校验图片并强制 OCR`() {
-        val src = readSource("ChatViewModel.kt", "src/main/java/com/mistakebook/ui/chat/ChatViewModel.kt")
-        assertTrue(
-            "批改模式无图片必须拒绝发送",
-            src.contains("批改模式需要附上手写过程照片")
-        )
-        assertTrue(
-            "批改模式必须对本轮图片跑 OCR（不论模型是否支持视觉）",
-            src.contains("imageOcr.recognize(")
-        )
-        assertTrue(
-            "OCR 失败必须拼降级小字而不是阻断发送",
-            src.contains("手写过程未能 OCR 为文字")
-        )
-        assertTrue(
-            "输入为空时默认问法必须存在（文案已外移到 strings.xml）",
-            src.contains("R.string.chat_grading_default_message")
-        )
-        assertTrue(
-            "runOnce 必须把批改指令带进 buildContext",
-            src.contains("gradingInstruction = if (grading)")
-        )
+    fun `普通题目批改规则也在同一份最终指令里`() {
+        val finalSystem = assembledSystemText()
+        assertTrue(finalSystem.contains("一、普通题目"))
+        assertTrue(finalSystem.contains("步骤判定"))
+        assertTrue(finalSystem.contains("正确解法"))
     }
 
     @Test
     fun `普通对话不注入任何批改内容`() {
-        // gradingInstruction 传空串时 system 上下文与 v0.0.33 逐字一致：
-        // 拼接逻辑里空串分支什么都不追加
-        val src = readSource("ChatRepository.kt", "src/main/java/com/mistakebook/data/repos/ChatRepository.kt")
-        assertTrue(src.contains("if (gradingInstruction.isNotBlank())"))
-        assertFalse(
-            "批改指令不得写死在题目上下文里（那样普通对话也会带上）",
-            src.contains("GRADING_INSTRUCTION")
+        val plain = ChatSystemContext.build(
+            memoryBlock = "",
+            questionContext = "以下是用户正在复习的一道错题：\n【题干】1+1=?",
+            toolInstruction = "",
+            extraContext = ""
+        )
+        assertFalse(plain.contains("批改模式"))
+        assertFalse(plain.contains("总分"))
+        assertFalse(plain.contains("扣分依据"))
+    }
+
+    @Test
+    fun `构建最终上下文的路径不再接受旧批改指令参数`() {
+        val repo = readSource("ChatRepository.kt", "src/main/java/com/mistakebook/data/repos/ChatRepository.kt")
+        val vm = readSource("ChatViewModel.kt", "src/main/java/com/mistakebook/ui/chat/ChatViewModel.kt")
+        val prompts = readSource("ChatPrompts.kt", "src/main/java/com/mistakebook/data/chat/ChatPrompts.kt")
+
+        assertFalse("ChatRepository 不得再有 gradingInstruction 参数", repo.contains("gradingInstruction"))
+        assertFalse("ChatViewModel 不得再引用旧批改常量", vm.contains("GRADING_INSTRUCTION"))
+        assertFalse("ChatPrompts 不得再定义旧批改提示词", prompts.contains("GRADING_INSTRUCTION"))
+        assertTrue(
+            "ChatRepository 必须通过纯函数拼接最终 system 上下文",
+            repo.contains("ChatSystemContext.build(")
         )
     }
 
+    @Test
+    fun `题目批改入口的指令源文本包含评分要求`() {
+        val g = ChatToolPrompts.GRADE
+        assertTrue(g.contains("英语作文"))
+        assertTrue(g.contains("必须按用户提供的题目要求逐条核对"))
+        assertTrue(g.contains("总分"))
+        assertTrue(g.contains("扣分依据"))
+        assertTrue(g.contains("改进建议"))
+        listOf("中考", "高考", "考研", "读后续写").forEach { stage ->
+            assertTrue("作文评分学段缺失：$stage", g.contains(stage))
+        }
+    }
+
+    private fun assembledSystemText(): String {
+        val questionContext = ChatSystemContext.build(
+            memoryBlock = "",
+            questionContext = "以下是用户正在复习的一道错题：\n【题干】阅读下面的材料，按要求写一篇英语作文。",
+            // 生产路径：题目批改入口把 ChatToolPrompts.GRADE 作为 injected SYSTEM 消息落库，
+            // buildContext 再取出来拼进 system。
+            toolInstruction = ChatToolPrompts.GRADE,
+            extraContext = ""
+        )
+        val context = ChatContextAssembler.assemble(
+            systemPrompt = ChatPrompts.SYSTEM,
+            questionContext = questionContext,
+            history = emptyList(),
+            pendingText = "请批改这篇作文"
+        )
+        return context.messages
+            .filter { it.role == ChatRole.SYSTEM }
+            .joinToString("\n\n") { it.text }
+    }
+
     private fun readSource(name: String, vararg paths: String): String {
-        // 测试进程的工作目录是 app/ 模块目录（Gradle test task 的 cwd），
-        // 但直接 gradlew 从项目根跑时又是根目录——三个候选都试。
         val candidates = paths.toList() +
             paths.map { "app/$it" } +
             paths.map { "../$it" }
