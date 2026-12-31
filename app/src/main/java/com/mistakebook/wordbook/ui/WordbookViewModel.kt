@@ -17,6 +17,8 @@ import com.mistakebook.wordbook.data.WordScope
 import com.mistakebook.wordbook.data.WordbookBook
 import com.mistakebook.wordbook.data.WordbookRepository
 import com.mistakebook.wordbook.data.WordStudyLog
+import com.mistakebook.wordbook.data.withBook
+import com.mistakebook.wordbook.data.withoutBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1809,7 +1811,12 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
                     isImporting = false,
                     importResult = result,
                     importedBookId = book?.id,
-                    books = if (book != null) it.books + book else it.books
+                    // 乐观追加必须按 id 就地替换，不能无脑 `+ book`：
+                    // Room 的变更通知可能已经把同一本塞进清单了，
+                    // 再追加一次就是两条同 id 的记录，列表的 `key = { it.id }`
+                    // 会直接判定「重复 key」并把 App 崩掉
+                    // （导入完词书再打开词书列表必崩）。
+                    books = if (book != null) it.books.withBook(book) else it.books
                 )
             }
             if (book != null) {
@@ -1838,7 +1845,7 @@ class WordbookViewModel(private val container: AppContainer) : ViewModel() {
                 it.copy(
                     importResult = null,
                     importedBookId = null,
-                    books = it.books.filterNot { book -> book.id == bookId }
+                    books = it.books.withoutBook(bookId)
                 )
             }
             if (activeBookId == bookId) {
