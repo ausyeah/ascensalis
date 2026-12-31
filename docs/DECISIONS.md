@@ -425,3 +425,345 @@ AI 生图链路横跨设置、聊天工具、背单词场景图、题目辅助�
     - 删除旧 `ChatPrompts.GRADING_INSTRUCTION` 与 `buildContext(gradingInstruction)` 参数；批改最终规则只由 `ChatToolPrompts.GRADE` 经 `ChatSystemContext` 拼入，`GradingContractTest` 改为断言最终 system 上下文只有一套规则并包含总分/小分/扣分依据/改进建议。
     - 单轮工具调用按 `name+arguments` 去重，总数上限 8、`plot_function` 上限 4；`ToolLoopPolicyTest` 覆盖重复、超限与绘图限次。
     - 删除 `GraphingCalculatorScreen` 及其独占的编辑器/画布 Paparazzi 测试、golden 与 `plotter_*` 文案；保留 `PlotViewport` 几何与 `plot_function` 所需 `FunctionPlotter`/`FunctionSampler`/`CurveSampler` 渲染层。
+
+## 词书体系、选词范围与用户导入词书 (2026-12-31)
+
+### 背景与痛点
+
+用户明确提了三件事：**词书可替换**、**可自选范围背词**（像「不背单词」那样选词）、
+**用户自己导入词书**。此前只有一本内置考研词书（4356 词），
+词条、进度、统计全部写死在一张表里，换一本词书只能改代码。
+
+### 决策内容
+
+1. **词书（book）+ 词条（entry）双层模型，内置与导入共用一套进度口径**
+   - 新增 `wordbook_book`（词书元信息：名字、来源、许可证、词数、内置标记）与
+     `wordbook_entry`（词条：单词、释义、音标、词性、分类、词频、难度）两张表。
+   - **内置词书的词条在 assets 里**（不进 Room），**用户导入词书的词条在 Room 里**；
+     两者在内存里统一成 `BookContent`，下游（抽词 / 干扰项 / 检索 / 统计）**完全不区分**。
+   - **进度隔离**：把 `word_progress` 的主键从 `word` 改成复合主键 `(bookId, word)`，
+     `word_study_log` 增加 `bookId` 列。于是同一单词在两本词书里是两条互不相干的记录：
+     在四六级词书里背熟的 `abandon`，切回考研词书仍然是「未学」。
+   - **没有另建一套**「导入词书专用」的进度 / 遗忘曲线 / 错词本实现：
+     SRS 排期、错词本、生词本、熟词本、打卡流水、热力图全部是同一套代码，
+     只是多了一个 `bookId` 参数。
+2. **Room 迁移 v2 → v3（不丢用户数据）**
+   - 单词库是**独立 Room 库** `wordbook_local.db`，版本从 2 升到 3
+     （主库 `MISTAKE_BOOK_DB_VERSION` 是 13，与词书库无关）。
+   - 迁移写法：建新表 → `INSERT OR IGNORE ... SELECT` 拷旧数据 → `DROP TABLE` → 改名 → 重建索引。
+     改主键必须重建表，`ALTER TABLE ADD COLUMN` 做不到。
+   - 旧 `word_progress` / `word_study_log` 的**每一行**都归到 `bookId = 'builtin_kaoyan'`
+     （原内置考研词书），用户的熟练度、错词本、打卡流水一个都不丢。
+   - **绝不开 `fallbackToDestructiveMigration`**——那会把进度一次性清光且毫无提示。
+   - 迁移的契约由 `WordbookMigrationContractTest` 钉住
+     （版本号、注册、拷数据在删表之前、复合主键、索引齐全）；
+     实际效果另有真机验证（升级安装后逐表核对行数）。
+   - **迁移实测**（2026-12-31，设备上手工造 v2 库再启动 App）：
+     `user_version` 2 → 3，旧 `word_progress` 3 行与 `word_study_log` 2 行
+     **全部保留**，并统一归到 `bookId='builtin_kaoyan'`；
+     界面上的「待复习错词 / 今日到期 / 已掌握」与迁移前的行逐项对得上。
+   - **DAO 拆成两个平级接口，不改老接口的抽象方法集合**
+     - `WordbookDao`（老接口）：**抽象方法集合与 v0.0.160 完全一致**，
+       只保留语义天然跨词书的那一类查询（成就徽章的 `observeAllProgress` /
+       `logsSince`，以及「题目里的生词 ↔ 单词书」联动的 `getProgress(word)`）。
+     - `WordbookBookDao`（新接口）：词书 / 词条 CRUD + **全部按 `bookId` 过滤的**
+       进度与流水查询。
+     - **为什么不直接给 `WordbookDao` 加 `bookId` 参数**：Room 的 DAO 是接口，
+       仓库里既有单测（`domain/VocabQuestionLinkerTest`）手写了一个
+       `FakeWordbookDao : WordbookDao`。往老接口上加**任何**新抽象方法，
+       那个 Fake 都得跟着改，而它不在本条改动线的归属范围内。
+       拆平级接口既保住了老实现的兼容，又让「按词书隔离」这条新语义
+       有独立的、可被契约测试逐条检查的落点。
+     - 两个 DAO 挂在**同一个 `WordbookDatabase` 实例**上（同一个 Room 实例、
+       同一套失效通知），所以两边的写入互相可见，不存在「A 写了 B 读不到」。
+       `WordbookRepository` 每次现取 DAO，是因为备份 / 恢复流程会关库重开，
+       缓存住旧实例会拿到已关闭的库。
+   - **实体构造参数顺序**：`bookId` 追加在 `WordProgress` / `WordStudyLog` 的
+     **最后**并带默认值，而不是插在 `word` 前面。v3 之前第一个位置参数是 `word`，
+     既有代码（含那个 Fake）按位置传参 `WordProgress("abandon", level = 2)`；
+     把 `bookId` 插到中间会让这类调用**静默错位**（第一个参数被当成 bookId）。
+     不写 `bookId` 的老代码默认落到 `builtin_kaoyan`，与迁移的历史数据同一本词书。
+3. **选词范围：真的缩小队列，不是界面上的假过滤**
+   - 支持的维度：**预设**（全部 / 只背未掌握 / 只背错词 / 只背熟词 / 只背到期复习）、
+     **首字母**（A–Z 多选）、**分类 / 标签**（按词书自带的标签）、**词频 / 难度**（易 / 中 / 难）、
+     **手动勾选 / 手动排除**（搜索单词后逐个勾）。
+   - 语义（写在 `WordScope` 的注释里，也是单测断言的对象）：
+     - `includeWords` 非空 = **手动模式**，范围 = 勾选的词 − 排除的词，其余筛选条件一律不生效；
+     - `includeWords` 为空 = 各维度**求交集**；
+     - `excludeWords` 在两种模式下都生效。
+   - 过滤逻辑抽成纯函数 `WordScopeFilter.select`（无 Android 依赖，JVM 单测直接跑），
+     抽词热路径 `pickNextWord` 第一步就用它裁候选池。
+     **范围为空时开天窗并提示用户**，绝不偷偷退回全范围——
+     否则用户会以为范围生效了，其实没有。
+   - 范围配置持久化在**词书自己的** SharedPreferences（`wordbook_prefs`）里，
+     按 `bookId` 分开存：换一本词书，范围跟着换，两本书的范围互不干扰。
+     一键「重置为全范围」。
+4. **用户导入词书（SAF + CSV/TSV/JSON）**
+   - 通过系统文件选择器 `ActivityResultContracts.OpenDocument` 选文件（`ACTION_OPEN_DOCUMENT`），
+     不申请存储权限。
+   - **格式**：CSV / TSV（表头列名中英文都认：`word`/`单词`、`phonetic`/`音标`、
+     `meaning`/`translation`/`释义`、`freq`/`词频`、`category`/`tag`/`分类`；
+     无表头时按「第 1 列单词、第 2 列释义」解析）；
+     JSON（顶层数组，或对象里的 `words`/`entries`/`data`/`list`/`items` 数组）。
+   - **上限**：文件 ≤ 5 MB、词条 ≤ 20000 条（超出截断并提示）。
+   - **校验与反馈**：重复单词跳过并计数；缺单词 / 缺释义 / 非法词逐行报「第 N 行 + 原因」；
+     空文件、乱码（大量 U+FFFD）、JSON 损坏给出致命错误；
+     结束后给「成功 / 跳过 / 失败」三个数字与错误明细，并提供**撤销**（删掉那本词书及其进度）。
+   - 导进来的书出现在词书列表里，可设为当前词书；内置词书不可删除。
+5. **GitHub 开源词书 / 词典数据源调研（用本机已登录的 `gh` + 网络检索核实）**
+
+   | 仓库 | 许可证 | 规模 / 维护 | 结论 |
+   |---|---|---|---|
+   | [skywind3000/ECDICT](https://github.com/skywind3000/ECDICT) | **MIT**（Copyright (c) 2025 Linwei） | ★8840，2026-11 仍在更新；77 万词条，`ecdict.csv` 66 MB | **内置精选子集** + **推荐用户导入** |
+   | [3056810551/2027-kaoyan-english-redbook-json](https://github.com/3056810551/2027-kaoyan-english-redbook-json) | **MIT** | ★27，2026-08 更新；8.7 MB | **已内置**（现有 4356 考研词的来源） |
+   | [KyleBing/english-vocabulary](https://github.com/KyleBing/english-vocabulary) | **BSD-3-Clause**（与 MIT 兼容） | ★2342，2026-11 更新；初中/高中/四级/六级/考研/托福/SAT 各一份 | 不内置（每本 3–6 MB），**推荐用户自行下载导入** |
+   | [open-dict-data/ipa-dict](https://github.com/open-dict-data/ipa-dict) | MIT | ★835，2026-10 更新；48 MB | 不内置（体积）；仅作音标补充的参考来源 |
+   | [mahavivo/english-wordlists](https://github.com/mahavivo/english-wordlists) | **无许可证** | ★2579，2024-05 后未更新；11 MB | **排除**：无许可证 = 保留所有权利，不能打包进 MIT 项目 |
+   | [Cloud-Wong/kaoyan-words](https://github.com/Cloud-Wong/kaoyan-words) | **无许可证** | ★28；207 KB | **排除**（同上） |
+   | [program-in-chinese/english-chinese-dictionary](https://github.com/program-in-chinese/english-chinese-dictionary) | **LGPL-3.0** | ★38，2018 后未更新；22 MB | **排除**：LGPL 数据与 MIT 分发不兼容 |
+   | [openethereum/wordlist](https://github.com/openethereum/wordlist) | **GPL-3.0** | — | **排除**：GPL 数据不能随 MIT 项目打包分发 |
+   | [berzerk0/Probable-Wordlists](https://github.com/berzerk0/Probable-Wordlists) | CC BY-SA 4.0 | — | **排除**（且是密码字典，不是词表） |
+   | [jeanphorn/wordlist](https://github.com/jeanphorn/wordlist) / [trickest/wordlists](https://github.com/trickest/wordlists) | MIT | — | **排除**（是密码 / 用户名字典，不是英语词表） |
+   | [skywind3000/ECDICT-ultimate](https://github.com/skywind3000/ECDICT-ultimate) | MIT | ★276，2018 后停更，仓库近乎空 | **排除** |
+
+   - **许可证判断的底线**：MIT / BSD-3-Clause 允许打包（保留声明即可）；
+     **GPL / LGPL 数据不能随便打包进 MIT 项目**；**无许可证的仓库默认保留所有权利**，
+     公开使用需自行取得授权。
+   - **内置的两本新词书**（都从 MIT 的 ECDICT 派生，改动说明见 `THIRD_PARTY_LICENSES.md`）：
+     - 「四六级高频词」1200 词 —— 取 `tag` 含 `cet4`/`cet6` 且柯林斯星级 ≥ 3 的词，按词频取前 1200；
+     - 「初中核心词」1200 词 —— 取 `tag` 含 `zk`（中考）且柯林斯星级 ≥ 3 的词，按词频取前 1200；
+     - 另加 `wordbook-kaoyan-tags.json`：给现有 4356 个考研词补上考试级别标签
+       （中考 / 高考 / 四级 / 六级 / 考研 / 托福 / 雅思 / GRE），让「按分类筛选」在主词书上也有内容。
+   - **推荐用户自行下载导入**（附仓库与说明，写进 `docs/PRODUCT.md`）：
+     - **ECDICT** `ecdict.csv`：字段 `word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,…`
+       —— 本 App 的导入器**认得它的表头**，可直接导入；译文字面换行 `\n` 会被转成义项分隔符。
+     - **KyleBing/english-vocabulary**：每本考试词表一份 TXT / JSON / TSV，BSD-3-Clause，活跃维护。
+     - **open-dict-data/ipa-dict**：音标补充。
+6. **体积账（用户刚抱怨过安装包体积）**
+   - 新增 assets：`wordbook-cet46.json` 90,815 B + `wordbook-basic.json` 78,564 B +
+     `wordbook-kaoyan-tags.json` 58,149 B = **227,528 B（约 222 KB）**。
+   - 既有 assets（`vocab.json` 898,540 B + `vocab-index.json` 132,468 B）**一字节未改**。
+   - 内部数据格式刻意用「数组的数组」而不是对象：对象写法每个词条多带 4 对引号与 4 个键名，
+     2400 个词条就是近 30 KB。
+   - 紧凑 JSON 在 APK 里会被压缩，实际占用远小于原始字节数（见验收报告里的实测占比）。
+   - **实测（2026-12-31）**：三个新文件在 APK 里被压到 **85,182 B**，
+     占 44,091,737 B 的 debug APK 的 **0.19%**；
+     release 包（未启用 R8、未签名）**35,164,402 B**，
+     相对 v0.0.160 的 34,982,920 B 为 **+181,482 B（+0.52%）**，
+     其中词书数据 85,182 B，其余约 96 KB 是新代码与文案。
+7. **界面**
+   - 背单词页在标签栏正下方加一条信息条：「词书：考研核心词」+「范围：全范围」，
+     两个入口都在这里（换词书 / 选词范围），不必藏进设置页。
+   - 设置页「学习」分组里也加了「当前词书」入口（对话框式选择器，与词书页同一份数据）。
+   - 词书列表每行显示词数、来源与许可证——用户要能看清这本词书是什么、从哪来的。
+   - 全部走现有设计 token（`LocalAppSpacing` / `appColors`），文案进 `strings.xml`
+     （新增文案集中在文件末尾并带 `<!-- wordbook -->` 标记）。
+
+## 番茄钟时长轮盘的初值定位与居中判据 (2026-12-31)
+
+### 背景与痛点
+用户反馈：番茄钟点「调整目标」打开时长轮盘，**时长凭空多一格**——
+当前 0 小时 50 分钟，轮盘打开后变成 1 小时 51 分钟（小时、分钟同时 +1）。
+
+复现与定位过程：
+1. 症状是**两列同时 +1**，说明不是某一列的数据算错，而是**几何定位**错了。
+2. 查 Compose 源码（`androidx.compose.foundation` 1.8.1 的 `LazyListMeasure.kt`）：
+   - `rememberLazyListState(initialFirstVisibleItemIndex = k)` 把第 k 项放在
+     **视口顶部**（滚动偏移 0 = 该项顶边贴着视口顶边），不是中线；
+   - `LazyList` 只在「整个内容比视口短」时才用 `Arrangement` 摆位
+     （`calculateItemsOffsets` 里的 `hasSpareSpace` 分支），而轮盘有
+     2600 / 12000 项，远长于视口——原来的 `verticalArrangement = Arrangement.Center`
+     **完全是空转**，谁看代码都会以为它已经居中了。
+3. 轮盘的「选中值」取的是**离中线最近的那一项**：48dp 一格、180dp 视口，
+   中线落在第二格，于是「中线最近项」= 首项 + 1 = 初值 + 1。
+
+### 决策内容
+1. **初值 = 目标项正好落在中线**：初始滚动偏移设为 `-(视口高 - 格高) / 2`。
+   LazyList 的 `scrollOffset` 为正表示内容上移，所以这里取负值。
+   这与 fling 吸附后的静止位（Compose 默认 `SnapPosition.Center`）**同一个格位**，
+   于是「打开即当前值、滑动一格才动一格」自然成立，两列也各自独立。
+2. **去掉误导性的 `Arrangement.Center`**：它对长内容无效，留着只会让人误以为
+   已经居中过。居中这件事由初始滚动偏移 + 吸附行为共同保证。
+3. **选中判据统一成「离中线最近的那一项」**：视觉（中线压在哪一格）与取值
+   （读出来是几）用同一套几何，不再出现「看着是 50、点确定变 51」。
+4. **首帧兜底**：布局还没出来（`layoutInfo` 为空）时，回退到传入的初值，
+   避免先闪一个错值再跳回来。
+5. **抽出纯函数 `DurationWheelMath`**（初值 → 下标、下标 → 取值、居中判定、
+   初始滚动偏移），放进单元测试：既钉死「初值正中」这条不变量，
+   也把「旧行为 +1」作为反向断言留在测试里，防止有人把偏移改回去。
+   另外补一张 Paparazzi golden 盯住轮盘打开态（`00` 与 `50` 必须落在选中带里）。
+6. **不改 UX**：轮盘仍是竖向拨轮、无限循环、小时 0–12 / 分钟 0–59，
+   主题与文案零改动。
+
+### 影响面
+- `pomodoro/PomodoroDurationWheel.kt`：轮盘对话框、面板、纯函数对象。
+- 抽出的 `DurationWheelPanel` 供截图测试直接渲染（对话框是独立窗口，
+  截图工具不一定拍得到）。
+- 受影响的场景：0:50 / 1:51 / 默认 45 分钟 / 0:59→1:00 跨整点 / 横屏 / 窄屏 /
+  大字号 / 打开不滑动直接确定 / 滑动一格再确定 / 反复打开关闭。
+
+## 默认学科普适化与老库兼容 (2026-12-31)
+
+### 背景与痛点
+预置学科是「数学 / 通信原理」——这是按某位用户的专业定的，
+换个人装上就莫名其妙；识别提示词也把学科锁死成
+「数学 / 通信原理 / 其他」三选一，于是英语、政治、物理这些题
+一律被标成「其他」，通用性直接归零。
+
+### 决策内容
+1. **预置改为四项普适学科**：`数学 / 英语 / 政治 / 专业课`，
+   颜色取自项目自带的暖色板（与 `SubjectPalette` 同源），排序即列表顺序。
+   「专业课」是不确定具体专业时的通用占位。
+2. **老用户数据不动**：用户自建的学科是**用户数据**，既不删也不改名，
+   播种只做「缺哪个补哪个」，且幂等（同名不重复插入）。
+   新装用户看到的默认列表恰好是四项。
+3. **识别/变式提示词放开取值范围**：优先用用户实际选择的学科；
+   没有则输出最贴切的通用学科名，允许英文或任何其他学科名，
+   不再枚举固定三项。**只放开取值范围**：「题干里的学科信息仍要被识别并写进
+   subject 字段」这条既有行为原样保留（测试同时钉住「不出现固定枚举」
+   与「subject 字段与规则仍在」两件事）。
+4. **不新增依赖、不动数据库结构**：学科表与提示词都不涉及迁移，
+   升级零风险。旧预置的处理见下一节「旧预置「通信原理」的就地改造」。
+
+### 影响面
+- `data/local/entities/Subject.kt`：`PRESETS` 常量与说明注释。
+- `data/repos/SubjectRepository.kt`：播种语义（只增不删 + 旧预置就地改造）说明。
+- `pipeline/PromptTemplates.kt`、`pipeline/VariantPrompts.kt`：学科取值范围。
+- 新增 `SubjectPresetContractTest`（预置集合 + 老库兼容 + 幂等，
+  用内存版 SubjectDao，不引 Room）与 `SubjectPromptContractTest`
+  （提示词契约）。
+- 用户可见文案未新增（沿用既有 strings 资源）。
+
+## 旧预置「通信原理」的就地改造 (2026-12-31)
+
+### 背景与痛点
+上一节把预置改成「数学 / 英语 / 政治 / 专业课」四项时，为了不碰用户数据，
+老库里的旧预置「通信原理」被保留了下来。结果是**老用户升级后仍然看得到
+「通信原理」**，与新装用户不一致——所有者明确要求这条也不要留。
+
+但这条记录**不能直接删**：`subjects.id` 被两处引用——
+`questions.subjectId`（只建索引，没有外键约束）与
+`pomodoro_tasks.subjectId`（外键 `ON DELETE SET NULL`）。
+直接删的结果是：这些题目的学科悬空（列表里退化成「未分类」），
+番茄钟任务被系统自动置空（归属丢失）——用户几个月的分类数据就这么没了。
+
+### 决策内容
+1. **就地改造，不删数据**：库里还没有「专业课」时，把「通信原理」**改名**成
+   「专业课」，**保留同一个 id**。题目与任务的引用一根线都不用动，
+   界面从此只有四项，且与新装用户完全一致（排序与颜色按预置表补齐）。
+2. **库里已有「专业课」（用户自建的）**：先把「通信原理」的引用
+   （`questions.subjectId` / `pomodoro_tasks.subjectId`）**改指**到那条
+   「专业课」，再删掉「通信原理」行；没有任何引用时同样走「改指 + 删除」。
+3. **幂等的启动期数据迁移**：挂在既有的 `SubjectRepository.seedPresets()`
+   里（AppContainer 启动时调一次），第一步改造旧预置、第二步补齐四项预置。
+   重复执行不报错、结果稳定。
+4. **不碰表结构、不改数据库版本**：`subjects` 表没动，DB version 不变，
+   因此**不需要 Room 迁移**，也不存在迁移失败导致用户打不开 App 的风险。
+   改造用的两条 `UPDATE` 只是普通 SQL，走 `SubjectDao` 的 `@Query`。
+5. **预置排序归一**：老库的 `sortOrder` 并不整齐——用户自建的学科当初是按
+   「当时已有学科数」插进去的，很可能正好占着预置的槽位；改指过来的旧行也
+   带着原来的 `sortOrder`。不整理的话，老用户看到的顺序可能是
+   「数学 / 英语 / 专业课 / 政治」——同样四项，却和新装用户不一致。
+   所以 `seedPresets()` 最后跑一步 `normalizePresetOrder()`：四项预置按
+   `Subject.PRESETS` 的下标占 0..3，其余学科排在预置之后且**彼此相对顺序不变**。
+   只动显示顺序（`sortOrder` 没有被任何外键引用），不动 id、名字与归属，重复执行结果一致。
+
+### 影响面
+- `data/local/entities/Subject.kt`：新增 `PROFESSIONAL` 与
+  `LEGACY_COMMUNICATION` 常量，注释同步。
+- `data/local/SubjectDao.kt`：新增 `findAllByName` 与两条引用改指查询
+  （`repointQuestions` / `repointPomodoroTasks`）与一条 `listAll`
+  ——**只加方法，不改表结构**。
+- `data/repos/SubjectRepository.kt`：`seedPresets()` 里加一步旧预置改造
+  与一步预置排序归一。
+- `SubjectPresetContractTest` 覆盖：全新库四项、含「通信原理」的旧库升级后
+  只剩四项且归属不丢、已有「专业课」的旧库归到四项、重复执行不报错、
+  旧库显示顺序与新装用户一致、用户自建学科之间的相对顺序不变。
+
+## 复习页 LaTeX 渲染性能优化：只动时机，不动渲染 (2026-12-31)
+
+### 背景与痛点
+
+用户反馈「复习的时候渲染 latex 超级慢、卡卡的」。实测（模拟器
+`ascensalis_api35`，6 道含多公式的真实数学题）：
+
+- 打开一道题时，题干里的公式**先是一段空白**，过一会儿才跳出来——
+  冷 WebView + KaTeX 页面 + 20 个字体全部就绪要 **2.4 秒**；
+- 点「显示答案」之后**边滑动边渲染**：12 次滑动（10 秒）只画出
+  **15~16 帧**（约 1.5 fps），单帧 p50 **150ms**、p95 900~1450ms——
+  滚动基本是冻住的；
+- 一次 `renderAll` 的 p95 是 **2714ms**（其中绝大部分是那次冷启动）。
+
+### 决策内容
+
+**1. 预热 KaTeX 页面（保留）**
+
+`MathRenderer` 初始化后延迟 1.2 秒建好 WebView 并加载
+`katex/math.html`；复习页进入时再显式 `prewarm()` 一次。
+只是**把等待挪到用户还在别的界面的时候**，不改变任何渲染结果。
+低端机（`ActivityManager.isLowRamDevice`）不预热——预热要常驻一份 WebView。
+效果：首条公式的等待从 802ms（首次软件光栅）降到 242ms，
+`renderAll` 的 p95 从 2714ms 降到 450ms 左右。
+
+**2. 滚动期间暂缓公式渲染（保留）**
+
+`RichText` 增加 `renderDeferred` 开关，复习页用
+`LazyListState.isScrollInProgress` 驱动它。滚动期间公式保持**占位**
+（版式先稳住），滚动一停立刻补渲染成真公式。
+暂缓分支**只重算待渲染队列**，绝不把公式降级成源码或静态图
+（`ReviewMathRenderContractTest` 钉住这条）。
+效果：同一段滑动从 15~16 帧变成 63~64 帧，单帧 p50 从 150ms 降到 9~10ms。
+
+**3. 三条「看起来很美」的优化全部撤回**
+
+这一节是本轮最重要的记录：**下面三条都能让指标更好看，但都会改掉渲染结果，
+而「渲染结果不许变」是硬要求，所以全部撤回。**
+
+- **跨调用方合并公式批次**（把一道题里题干/选项/答案/解析的公式塞进同一条
+  长卷）：WebView 往返从 21 次降到 17 次（−19%）。但长卷是竖着排的，
+  公式在卷里的 y 坐标由它前面的公式决定；同批的公式一换，y 就变 →
+  KaTeX 排版的亚像素相位变 → 抗锯齿边缘差一像素 → 裁完的位图高度差 1px →
+  版面上整段内容跟着挪 1px。实测 65 条公式里 **45 条**的位图指纹变了。
+- **长卷位图宽度改成按内容右边缘**（2016px → 127~1394px，位图面积 −52%）：
+  但抓图画布的裁剪边界也跟着变了，同一条公式的抗锯齿像素就不同了，
+  实测 65 条里 **2 条**指纹变了。
+- **WebView 视口宽度 3200 → 2176**（软件光栅面积 −32%）：
+  公式外框是 shrink-to-fit 的结果，会被视口宽度卡住；视口一窄，
+  math.html 的 transform 分支会把公式整体缩放。实测同一条公式
+  （`f(x)`、`f(x)=\frac{x^2-4}{x-2}`）在同一批里被画小 **15%~50%**，
+  而 JS 量到的外框一模一样——这是最危险的一种「变了」：肉眼看就是公式变小了。
+
+**4. 渲染路径保持与 v0.0.160 逐字节一致**
+
+撤回上述三条之后，`MathRenderer` 的渲染路径（relayout / relayoutForBatch /
+renderAll 分批 / renderPending / slice / trimTransparent）、`math.html`、
+以及长卷宽度常量 `VIEWPORT_WIDTH = 3200` 全部与 v0.0.160 一致。
+本轮只改变**渲染的时机**（更早开始、滚动时让路），不改变**渲染的结果**。
+`MathRenderViewportTest` 把这三条红线钉住：
+视口宽度必须是 3200、长卷宽度必须按上限开、批的组成必须按调用方分批
+（不得出现跨调用方的合并调度器）。
+
+**5. 顺带发现：公式渲染本身存在先天的运行间不确定性（未修，另记）**
+
+用「每条公式的位图指纹（截完的位图做 FNV-1a + 非透明包围盒）」
+逐条比对两次运行，结果：**同一个包、同一台机器、同一批题**，
+个别公式的位图会在两个版本之间来回跳（例如 `\begin{cases}` 一条
+424×249 ↔ 397×195，`f\left(\frac{\pi}{2}\right)` 一条 171×106 ↔ 182×109）。
+基线自己两次运行之间也会跳（基线 run1 vs run2：`cases` 一条就不同），
+所以这是**基线自带**的性质，不是本轮引入的。
+根因方向：长卷里 KaTeX 公式外框是 shrink-to-fit 的结果，
+而「公式的自然宽度」与「外框宽度」互为因果（内容溢出自己的框），
+Chromium 解这个循环依赖时会受同批其它公式的影响。
+这属于「公式偶尔被画小/画大」的既有缺陷，修它必须改 `math.html` 的排版，
+会改变渲染结果，超出本轮范围，建议单开一轮处理。
+
+### 影响面
+
+- `math/MathRenderer.kt`：新增 `prewarm()`、初始化里的延迟预热、
+  `perfLog()` 打点（只写日志）；渲染路径本身未改。
+- `ui/common/RichText.kt`：新增 `renderDeferred` 参数与暂缓分支。
+- `ui/review/ReviewScreen.kt`：接入 `LazyListState.isScrollInProgress`
+  与 `prewarm()`。
+- `math/MathRenderViewportTest`（4 → 5 个用例）与
+  `ui/review/ReviewMathRenderContractTest`（6 个用例）守住上述约束。
+- 没有新增依赖，没有新增资源，`strings.xml` 未改（未新增任何文案）。

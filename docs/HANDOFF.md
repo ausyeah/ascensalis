@@ -1,7 +1,7 @@
-# Ascensalis 交接上下文（v0.0.159 发布基线 + v0.0.160 开发中）
+# Ascensalis 交接上下文（v0.0.160 发布基线 + v0.0.161 开发中）
 
 > 读完这一份即可继续工作，不需要回看历史会话。
-> 更新时间：2026-12-31。v0.0.159 已发布版本的桌面图标与番茄钟通知图标已定稿；main 正在做 v0.0.160 的 AI 生图移除、函数绘图工具化、快捷动作精简、发送回底、输入栏尺寸、临时对话图标与右滑看图手势修复。
+> 更新时间：2026-12-31。v0.0.160 已发布（移除 AI 生图、函数绘图改为模型工具、聊天交互与错题手势修复）；main 正在做 v0.0.161 的词书体系（切换词书 / 选词范围 / 导入自有词书）、番茄钟目标轮盘跳格修复与默认学科普适化（预置数学 / 英语 / 政治 / 专业课，旧预置「通信原理」就地改造为「专业课」）、复习页 LaTeX 渲染性能优化。
 >
 > **⚠ 模拟器一律用 MuMu Player**（用户 2026-12-23 明确要求）：自带搜狗输入法、用户能直接打中文。
 > 原 AVD `ascend35` 已删除，**不要重建**。完整手册见本文 §3。
@@ -52,6 +52,30 @@ $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
 > 开始菜单、注册表与 16384/7555 端口都没有 MuMu 痕迹。本次 v0.0.160 冒烟临时使用
 > 机器上已有的 `ascensalis_api35`（headless，800×1600）完成；正式验收仍需回到具备
 > MuMu 的环境复验，不能把 AVD 当作长期替代。
+>
+> **同日复查（番茄钟轮盘 + 默认学科那一轮）**：仍然没有 MuMu 安装目录，
+> 继续用 `ascensalis_api35` 冒烟。另注：本机另有可用的 SDK 路径
+> `%LOCALAPPDATA%\Android\Sdk`（与上面那条 `ascensalis-android-sdk` 并存），
+> 构建时 `ANDROID_HOME` 指向哪个都行，只要与 `gradle` 在同一次会话里保持一致。
+>
+> **同日第三轮复查（词书 / 选词范围 / 导入词书那一轮）**：仍然没有 MuMu。
+> 这轮因为 `ascensalis_api35` 被别的并行任务占用（中途被重装成基线包，
+> 触发了「migration from 3 to 2」的降级崩溃），**另建了一个独立 AVD**
+> （`avdmanager create avd -n ascensalis_wb -k "system-images;android-35;google_apis;x86_64" -d pixel_5`，
+> 1080×2340）跑词书线，跑完已 `adb emu kill` 并删除该 AVD。
+> **要点**：同一个 AVD 不能并行跑两个实例（报
+> "Another emulator instance is running"）；`-read-only` 也救不了——
+> 已在跑的那个实例不是 read-only 起的，它会拒绝第二个实例。
+> 需要并行时**新建独立 AVD**，别抢同一个。
+> 词书线的截图与 UIAutomator XML 证据在
+> `D:\Projects\_emulator-evidence\ascensalis-wordbook-20261231\`。
+>
+> **同日第四轮复查（复习页公式渲染性能那一轮）**：仍然没有 MuMu 安装目录，
+> 继续用 `ascensalis_api35`（800×1600，density 320）。这轮该 AVD 仍被并行任务
+> 占用，**装包前后都必须校验 APK 的 md5**（`pm path` + `md5sum`，
+> 与本地 `Get-FileHash -Algorithm MD5` 对齐），否则会把别的 agent 装的包
+> 误当成自己的数据。基线包与优化包都各跑一次「真实复习页」流程取
+> `dumpsys gfxinfo` 与 logcat 打点做前后对比。
 
 - **管理工具**：`C:/Program Files/Netease/MuMu/nx_main/MuMuManager.exe`
   - `control --vmindex 0 launch` / `shutdown` / `restart`
@@ -121,6 +145,29 @@ $dev = "127.0.0.1:16384"
 
 ## 4. 代码要领（近期改动集中地 + 高频坑）
 
+- **公式渲染（2026-12-31 优化后）**：`math/MathRenderer.kt` + `assets/katex/math.html`
+  是一条**渲染结果不许变**的红线地带，改它之前先读 `docs/DECISIONS.md` 里
+  「复习页 LaTeX 渲染性能优化」那一节。三条硬约束：
+  - **视口宽度 `VIEWPORT_WIDTH` 必须是 3200**：长卷里 KaTeX 公式外框是
+    shrink-to-fit 的结果，会被视口宽度卡住；视口一窄，math.html 的 transform
+    分支会把公式整体缩放（实测同一条公式被画小 15%~50%，而 JS 量到的外框一模一样）。
+  - **长卷位图宽度必须按上限开**（`math.html` 的 `w: Math.ceil(limit * dpr)`）：
+    改成内容右边缘能省一半位图面积，但抓图画布的裁剪边界一变，抗锯齿像素就变。
+  - **批的组成必须按调用方分批**（`renderAll` 里 `splitPending(pending…, BATCH_LIMIT)`）：
+    把同一道题里题干/答案/解析的公式合并进一条长卷能少 19% 的 WebView 往返，
+    但公式在卷里的 y 变了 → 亚像素相位变 → 位图高度差 1px → 版面整段挪 1px
+    （实测 65 条公式里 45 条指纹变了）。
+  - 本轮**只改渲染时机**：KaTeX 页面预热（`MathRenderer.prewarm()`，
+    低端机不预热）+ 滚动期间暂缓渲染（`RichText(renderDeferred = …)`，
+    复习页用 `LazyListState.isScrollInProgress` 驱动）。
+    暂缓只推迟，**绝不把公式降级成源码或静态图**。
+  - 契约测试：`math/MathRenderViewportTest`（视口/长卷/分批三条红线）、
+    `ui/review/ReviewMathRenderContractTest`（滚动暂缓语义）、
+    `math/MathHtmlContractTest`（`render()`/`renderBatch()` 必须保持同步签名）。
+  - **已知既有缺陷（未修）**：长卷里「公式自然宽度 ↔ 外框宽度」互为因果，
+    Chromium 解这个循环依赖时受同批其它公式影响，个别公式偶尔被画小/画大
+    （基线自己连续跑两次也会跳）。修它要改 `math.html` 排版、会改变渲染结果，
+    建议单开一轮。
 - **左滑三处统一**（`ui/common/SwipeReveal.kt`）：`SwipeActionBlock`（共享块）+ `swipeActionTileShape()`（四角全圆 16dp）+ `SwipeActionGap=0.dp`（紧贴拼贴）+ `SwipeRevealCoordinator`（互斥：同列表同时只开一行，页面销毁自动收回）。**叠画已废弃**（用户给了设计图：「）（这样的两个都是完整图形的拼贴」）；块顺序必须主操作在左、危险操作在右。契约测试：`SwipeActionGeometryTest`、`ChatToolsTest.历史行左滑露出三个动作`
 - **抽屉手势**：对话历史抽屉（ModalNavigationDrawer）内的行拖动必须 `enabled = drawerOpen`（否则抢抽屉开合手势 =「拉出卡住」）；右滑已收起行 → `closeDrawer()` 移交
 - **聊天快捷动作（v0.0.160）**：只剩 `PHOTO / TRANSLATE / GRADE` 三项，作文批改并入 `GRADE`；`ChatTool` 不再有 `manual` 入口。模型工具里保留 `plot_function`（本地精确绘图、SVG 内联卡片），不得重新引入任何 AI 生图工具或渠道。
@@ -128,6 +175,38 @@ $dev = "127.0.0.1:16384"
 - **右滑看图手势（v0.0.160）**：原题预览层必须自己挂 `pointerInput(previewing, imageRevealPx)`：横向占优时 `consume()`，左滑松手只 `close()`；纵向占优不消费，让列表滚动。根因是 `SwipeActionBlock` 在禁用态仍用 `clickable(enabled = false)` 保留 pointerInput 命中节点，透明层叠在预览图上吞掉左滑后冒泡给门户 `HorizontalPager` 跳到背单词；现在禁用时不挂 `clickable`。三处 SwipeReveal 仍各自持有独立 `SwipeRevealCoordinator`。
 - **大图资源（v0.0.160）**：`drawable-nodpi/badge_*.webp` 与 `brand_emblem_dark/light.webp` 是 lossless WebP（102 张，源 PNG 备份只在构建机临时目录，不进仓库）；新增徽章请先按原 PNG 命名放同目录再转码，不要改 `R.drawable.*` 引用。`coil-svg` 已删除（SVG 走 WebView）。改动资源后必须 `clean assembleDebug` 再量体积：增量打包会在 `resources.arsc` 后留下约 9.8 MB 零填充洞，clean 包比增量包小约 9.8 MB。
 - **拍题识别 Key**：`RecognitionEngine.mineruMarkdown` 读 key 的顺序 = 激活渠道 profile.apiKey 优先、`settings.mineruKey` 兜底——**新加识别路径都要走这个顺序**，否则复现「配了 Key 却报没配」
+- **词书体系（2026-12-31 新增）**：单词库是**独立 Room 库** `wordbook_local.db`（版本 **3**，
+  与主库 `MISTAKE_BOOK_DB_VERSION = 13` 无关）。三张表分工：
+  `wordbook_book`（词书元信息）、`wordbook_entry`（用户导入词书的词条）、
+  `word_progress` / `word_study_log`（**主键/列带 `bookId`，按词书隔离**）。
+  - **内置词书的词条在 assets 里**（`vocab.json` / `wordbook-cet46.json` / `wordbook-basic.json`），
+    不进 Room；**用户导入的词条在 Room 里**；两者在内存里统一成 `BookContent`，
+    下游（抽词 / 干扰项 / 检索）完全不区分。
+  - **改主键必须重建表**：`MIGRATION_2_3` 走「建新表 → INSERT OR IGNORE…SELECT 拷旧数据 →
+    DROP TABLE → 改名 → 重建索引」。旧行全部归到 `builtin_kaoyan`（原内置考研词书），
+    **用户进度一条不丢**；绝不能开 `fallbackToDestructiveMigration`。
+  - **两个平级 DAO，别往 `WordbookDao` 上加抽象方法**：`WordbookDao`（老接口）的抽象方法集合
+    与 v0.0.160 **完全一致**（只有天然跨词书的那几类查询），
+    `WordbookBookDao`（新接口）装词书 / 词条 CRUD 与**全部按 `bookId` 过滤的**进度与流水查询。
+    原因：既有单测 `domain/VocabQuestionLinkerTest` 里手写了 `FakeWordbookDao : WordbookDao`，
+    往老接口加任何新抽象方法都会让那个 Fake 编译不过。
+    两个 DAO 挂在**同一个 `WordbookDatabase` 实例**上（同一套失效通知，写入互相可见）。
+    `WordbookRepository` 每次现取 DAO——备份 / 恢复会关库重开，缓存旧实例会拿到已关闭的库。
+  - **实体构造参数顺序别改**：`bookId` 追加在 `WordProgress` / `WordStudyLog` 的**最后**并带默认值。
+    v3 之前第一个位置参数是 `word`，既有代码按位置传参
+    （`WordProgress("abandon", level = 2)`），把 `bookId` 插到中间会**静默错位**。
+    不写 `bookId` 的老代码默认落到 `builtin_kaoyan`，与迁移的历史数据同一本词书。
+  - **选词范围**是纯函数 `WordScopeFilter.select`（`wordbook/algo/`），抽词热路径
+    `pickNextWord` 第一步就调它——范围**真的**缩小队列，不是界面假过滤；
+    范围为空时开天窗并提示，不偷偷退回全范围。范围按 `bookId` 存在
+    `wordbook_prefs` 里，换词书各存各的。
+  - **导入解析**是纯函数 `WordbookImporter.parse`（`wordbook/data/`），CSV/TSV/JSON 都认；
+    超过 5 MB / 20000 条会被挡；ECDICT 的 `ecdict.csv` 表头本 App 直接认得。
+  - 新增内置词书数据文件时**格式用「数组的数组」**（`["单词","释义","词性","分类","词频","难度"]`）：
+    对象写法每个词条多带 4 对引号与 4 个键名，2400 词条就是近 30 KB（用户抱怨过体积）。
+  - 契约测试：`WordbookImporterTest`、`WordScopeFilterTest`、`WordbookMigrationContractTest`、
+    `WordbookProgressIsolationTest`、`WordbookAssetTest`；截图基线 `WordbookSheetsScreenshotTest`
+    （弹层内容拆成 `WordbookBookContent` / `WordbookScopeContent` 才能被 Paparazzi 拍到）。
 - **资料库检索**（2026-12-28）：`LibrarySearch` 直接读取正文做本地连续关键词检索，不再发 embedding 请求；扫描 PDF 跳过，不自动 OCR。`PdfPageRenderer` 仍由拍题 PDF 导入使用，`library_chunks` 表和数据库版本 13 保留以兼容旧数据
 - **会话数据安全**（v0.0.130）：chat_sessions **禁止整行 @Update**（并发丢更新）——一律定向 UPDATE（DAO 内注释有因）；归档清理双闸 `archivedAt < :before AND updatedAt < :before`；归档会话来信自动解归档
 - ChatHistorySheet 抽屉：`ModalNavigationDrawer` + BackHandler 优先关抽屉
@@ -172,9 +251,9 @@ $dev = "127.0.0.1:16384"
 - v0.0.131 后（未发版）：拍题识别 Key 读取修复、抽屉手势让行、左滑改完整图形拼贴 + 互斥协调器、重命名块色系统一、sensenova 直连、缝隙归零
 - README 全面重写 + 20 张截图（16 张新版重拍）
 
-**当前发布基线**（v0.0.159）：自动识别与 OCR 精简、固定上下文/防循环默认值、设置分组与视觉 token、对话按钮状态、函数表达式与画布裁剪修复；以 `UI_OPTIMIZATION_REPORT.md` 的最终验证为准。
+**当前发布基线**（v0.0.160）：移除 AI 生图、函数绘图改为 `plot_function` 模型工具、左侧快捷动作三项且作文并入题目批改、发送回底与视口变化跟随、输入栏 36dp 视觉/48dp 触控、临时对话虚线气泡、右滑看图后左滑只收起、删除 Anki 导出；官方 release 34,982,920 bytes。
 
-**当前工作区（v0.0.160，未提交）**：AI 生图全链路删除（设置/聊天/背单词/题目辅助图/海报背景/Anki 导出）、函数绘图改为 `plot_function` 模型工具、左侧快捷动作三项且作文并入题目批改、发送回底与视口变化跟随、输入栏 36dp 视觉/48dp 触控、临时对话虚线气泡、右滑看图后左滑只收起。独立验收修复：`ChatMessageFlusher` 保证工具注入 SVG 在空正文收尾时仍落库，批改只保留 `ChatToolPrompts.GRADE` 一套最终规则，单轮工具调用去重/限次（总 8、`plot_function` 4），旧函数计算器编辑组件与 plotter 文案已清理。最终 clean 构建：release 34,970,632 bytes（v0.0.159 官方 41,287,826 bytes，−15.30%），debug 43,820,171 bytes；完整单测 241 类/1964 例、Paparazzi 17 例通过。证据见本轮交付报告与 `app/src/test/snapshots/images`。
+**当前工作区（v0.0.161，未提交）**：词书体系（可切换词书、选词范围、导入自有词书；词书库 v2 → v3 迁移，用户熟练度 / 错词本 / 打卡流水一条不丢）、番茄钟目标轮盘跳格修复与默认学科普适化（预置数学 / 英语 / 政治 / 专业课，旧预置「通信原理」就地改造为「专业课」并保留 id）、复习页公式渲染提速（KaTeX 页面预热 + 滚动期间暂缓渲染，只改时机不改渲染结果）。本机 release 包实测 35,164,402 bytes（相对 v0.0.160 官方 34,982,920 bytes 为 +181,482 bytes / +0.52%，其中词书数据占 85,182 bytes）。证据见本轮交付报告与 `app/src/test/snapshots/images`。
 
 **待办 / 已知问题**：
 1. **商汤 flash 429**：账号配额问题——等窗口放行或用户提额后，重跑拍题全流程可入库一道题并补拍 README 的 edit-result / question-detail / print-options / home-questions / upload / final-pdf（这 6 张暂用旧版截图，界面差异极小）
@@ -188,3 +267,10 @@ $dev = "127.0.0.1:16384"
 1. 逐条确认需求 → 改代码（每任务一个 commit）
 2. `compileDebugKotlin` → `localTest` 基线核对 → `assembleDebug` → 装模拟器实机验证（用户看模拟器测试，**每次改完必须保证模拟器是最新构建**）
 3. 用户验证通过 → 按需发版（§5）
+- **LazyColumn 初值定位坑（2026-12-31 番茄钟轮盘）**：`rememberLazyListState(initialFirstVisibleItemIndex = k)`
+  把第 k 项放在**视口顶部**，不是中间；`scrollOffset` 为正 = 内容上移，要让某项落到中线
+  就给 `-(视口高 - 格高) / 2` 的初始偏移。另外 `LazyList` 只在「内容比视口短」时才用
+  `Arrangement` 摆位（`hasSpareSpace` 分支），长列表里 `Arrangement.Center` 是**空转**——
+  番茄钟时长轮盘就因为这个把初值整体推高一格（0:50 → 1:51）。
+  选中判据用「离中线最近的那一项」时，**视觉与取值必须用同一套几何**，否则看着是 50、
+  点确定变 51。详见 `DurationWheelMath` 与 `docs/DECISIONS.md`。
