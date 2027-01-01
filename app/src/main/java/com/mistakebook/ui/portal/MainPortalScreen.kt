@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.Job
@@ -91,6 +92,8 @@ fun MainPortalScreen(
 ) {
     val pagerState = rememberPagerState(initialPage = 0) { 4 }
     val scope = rememberCoroutineScope()
+    // 背单词「沉浸模式」：隐藏门户顶栏并锁住横滑翻页，退出后恢复。
+    var wordbookImmersive by rememberSaveable { mutableStateOf(false) }
     // 单一滚动入口（v0.0.142 修「四个大页面滑动卡在一半」）：
     // 原来 Tab 点击 / 返回键 / filterDueRequest 三处各自 launch
     // animateScrollToPage，两个动画并发时后启动的会取消前一个，
@@ -108,7 +111,7 @@ fun MainPortalScreen(
     // 返回键：不在首页时平滑回首页（防止误触直接退出应用）。
     // 停在设置页（第 4 页）时同样先回首页——设置的所有修改都是即时生效的，
     // 不存在「没保存」状态，不需要二次确认。
-    BackHandler(enabled = currentPage != 0) {
+    BackHandler(enabled = currentPage != 0 && !wordbookImmersive) {
         scrollToPage(0)
     }
 
@@ -120,6 +123,8 @@ fun MainPortalScreen(
 
     Scaffold(
         topBar = {
+            // 沉浸背单词时不渲染门户顶栏，把整屏留给单词卡片。
+            if (!wordbookImmersive) {
             // 顶栏与画布同色、零阴影，层次靠底部 1dp 描边（T3 header 口径）：
             // 悬浮感交给内容滚动，顶栏只做「安静的骨架」。
             val headerBorder = MaterialTheme.colorScheme.outlineVariant
@@ -155,10 +160,12 @@ fun MainPortalScreen(
                     )
                 }
             }
+            }
         }
     ) { paddingValues ->
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !wordbookImmersive,
             modifier = Modifier
                 .padding(paddingValues)
                 .fillMaxSize()
@@ -185,7 +192,8 @@ fun MainPortalScreen(
                 }
                 1 -> {
                     WordbookScreen(
-                        container = container
+                        container = container,
+                        onImmersiveChange = { wordbookImmersive = it }
                     )
                 }
                 2 -> {

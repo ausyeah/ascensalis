@@ -71,7 +71,6 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -80,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,7 +96,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mistakebook.di.AppContainer
@@ -133,15 +132,26 @@ import com.mistakebook.R
 @Composable
 fun WordbookScreen(
     container: AppContainer,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 沉浸背单词模式状态回传给门户：沉浸时隐藏门户顶栏与横滑翻页。 */
+    onImmersiveChange: (Boolean) -> Unit = {}
 ) {
     val viewModel: WordbookViewModel = containerViewModel(container) { WordbookViewModel(it) }
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 词书与选词范围的弹层状态
+    // 词书与选词范围的弹层状态（入口在学习统计页的当前词书卡片里）
     var showBookSheet by remember { mutableStateOf(false) }
     var showScopeSheet by remember { mutableStateOf(false) }
+
+    // 沉浸背单词：只藏在 Compose 状态里，不改卡片数据与学习进度。
+    var immersive by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(immersive) { onImmersiveChange(immersive) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onImmersiveChange(false) }
+    }
+    // 沉浸中按返回键先退回常规模式，而不是直接离开页面。
+    BackHandler(enabled = immersive) { immersive = false }
 
     val pickFile = rememberWordbookFilePicker(
         onPicked = { content, name -> viewModel.importBook(content, name) },
@@ -161,13 +171,15 @@ fun WordbookScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 顶部状态与打卡摘要
-                WordbookHeaderSummary(
-                    studiedToday = state.studiedTodayCount,
-                    wrongCount = state.wrongBookCount,
-                    masteredCount = state.masteredCount,
-                    dueToday = state.dueTodayCount
-                )
+                // 顶部状态与打卡摘要（沉浸模式隐藏，把纵向空间留给单词卡片）
+                if (!immersive) {
+                    WordbookHeaderSummary(
+                        studiedToday = state.studiedTodayCount,
+                        wrongCount = state.wrongBookCount,
+                        masteredCount = state.masteredCount,
+                        dueToday = state.dueTodayCount
+                    )
+                }
 
                 val tabs = remember {
                     listOf(
@@ -208,27 +220,23 @@ fun WordbookScreen(
                     }
                 }
 
-                // 核心功能标签栏
-                WordbookTabBar(
-                    selectedTabIndex = pagerState.currentPage,
-                    onSelectTabIndex = { index ->
-                        scope.launch {
-                            pagerState.animateScrollToPage(index)
+                // 核心功能标签栏（沉浸模式隐藏）
+                if (!immersive) {
+                    WordbookTabBar(
+                        selectedTabIndex = pagerState.currentPage,
+                        onSelectTabIndex = { index ->
+                            scope.launch {
+                                pagerState.animateScrollToPage(index)
+                            }
                         }
-                    }
-                )
+                    )
+                }
 
-                // 当前词书与选词范围（用户一眼知道在背哪本、背哪些）
-                WordbookBookBar(
-                    bookName = state.currentBookName,
-                    scopeSummary = scopeSummaryOf(state),
-                    onOpenBooks = { showBookSheet = true },
-                    onOpenScope = { showScopeSheet = true }
-                )
-
-                // 各子视图水平滑动切换
+                // 各子视图水平滑动切换。沉浸模式锁定横滑：顶栏入口已隐藏，
+                // 不能让用户滑到别的子页却找不到回来的路。
                 HorizontalPager(
                     state = pagerState,
+                    userScrollEnabled = !immersive,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -236,7 +244,9 @@ fun WordbookScreen(
                     when (tabs[page].first) {
                         WordbookTab.STUDY -> StudyView(
                             state = state,
-                            viewModel = viewModel
+                            viewModel = viewModel,
+                            immersive = immersive,
+                            onToggleImmersive = { immersive = !immersive }
                         )
                         WordbookTab.WRONG_BOOK -> WrongBookView(
                             state = state,
@@ -248,7 +258,9 @@ fun WordbookScreen(
                         )
                         WordbookTab.STATS -> StatsView(
                             state = state,
-                            viewModel = viewModel
+                            viewModel = viewModel,
+                            onOpenBooks = { showBookSheet = true },
+                            onOpenScope = { showScopeSheet = true }
                         )
                     }
                 }
@@ -452,72 +464,6 @@ private fun WordbookTabBar(
             )
         }
     }
-}
-
-/**
- * 当前词书 + 选词范围的信息条。
- *
- * 放在标签栏正下方：用户随时能看到「现在在背哪本词书、范围是什么」，
- * 两个入口（换词书 / 选词范围）也在这里，不藏在设置页里。
- */
-@Composable
-private fun WordbookBookBar(
-    bookName: String,
-    scopeSummary: String,
-    onOpenBooks: () -> Unit,
-    onOpenScope: () -> Unit
-) {
-    val colors = appColors()
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onOpenBooks, modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.wordbook_book_bar, bookName),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            TextButton(onClick = onOpenScope) {
-                Text(
-                    text = stringResource(R.string.wordbook_scope_bar, scopeSummary),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-/** 选词范围的一句话摘要（显示在信息条上）。 */
-private fun scopeSummaryOf(state: WordbookUiState): String {
-    val scope = state.scope
-    if (scope.isFullRange) return "全范围"
-    val parts = mutableListOf<String>()
-    when (scope.preset) {
-        com.mistakebook.wordbook.data.ScopePreset.ALL -> Unit
-        com.mistakebook.wordbook.data.ScopePreset.UNMASTERED -> parts += "未掌握"
-        com.mistakebook.wordbook.data.ScopePreset.WRONG -> parts += "错词"
-        com.mistakebook.wordbook.data.ScopePreset.MASTERED -> parts += "熟词"
-        com.mistakebook.wordbook.data.ScopePreset.DUE -> parts += "到期"
-    }
-    if (scope.letters.isNotEmpty()) parts += "首字母 ${scope.letters.size} 个"
-    if (scope.categories.isNotEmpty()) parts += "分类 ${scope.categories.size} 个"
-    if (scope.difficulties.isNotEmpty()) parts += "难度 ${scope.difficulties.size} 档"
-    if (scope.includeWords.isNotEmpty()) parts += "手动 ${scope.includeWords.size} 词"
-    if (scope.excludeWords.isNotEmpty()) parts += "排除 ${scope.excludeWords.size} 词"
-    return if (parts.isEmpty()) "全范围" else parts.joinToString(" · ")
 }
 
 // =========================================================================

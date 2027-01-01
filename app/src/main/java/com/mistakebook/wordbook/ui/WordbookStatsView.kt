@@ -34,7 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
@@ -108,6 +108,7 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import com.mistakebook.ui.theme.PaperLv0
 import com.mistakebook.ui.theme.PaperLv1
 import com.mistakebook.ui.theme.PaperLv2
@@ -120,12 +121,15 @@ import com.mistakebook.wordbook.data.Word
 import com.mistakebook.wordbook.data.WordProgress
 import com.mistakebook.wordbook.algo.WordbookRules
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import com.mistakebook.R
 
 @Composable
 internal fun StatsView(
     state: WordbookUiState,
-    viewModel: WordbookViewModel
+    viewModel: WordbookViewModel,
+    onOpenBooks: () -> Unit = {},
+    onOpenScope: () -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier
@@ -133,6 +137,18 @@ internal fun StatsView(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // 词书切换 / 选词范围入口统一收在学习统计页：
+        // 背单词页保持纯净（没有词书信息条与切换入口），设置页也不留重复入口。
+        item {
+            WordbookBookEntryCard(
+                bookName = state.currentBookName.ifBlank { "—" },
+                scopeSummary = scopeSummaryOf(state),
+                selectedCount = state.scopeSelectedCount,
+                onOpenBooks = onOpenBooks,
+                onOpenScope = onOpenScope
+            )
+        }
+
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -291,6 +307,152 @@ internal fun StatsView(
             }
         }
     }
+}
+
+
+/**
+ * 学习统计页顶部的「当前词书 + 选词范围」入口卡片。
+ *
+ * 只负责展示与触发弹层，真正的切换逻辑与数据持久化仍在
+ * [WordbookViewModel.switchBook] / [WordbookViewModel.saveScope]，
+ * 与背单词页共用同一套词书与范围口径。
+ */
+@Composable
+private fun WordbookBookEntryCard(
+    bookName: String,
+    scopeSummary: String,
+    selectedCount: Int,
+    onOpenBooks: () -> Unit,
+    onOpenScope: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = CardDefaults.outlinedCardBorder().copy(
+            brush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.outline)
+        )
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpenBooks)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.wordbook_stats_book_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = bookName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.wordbook_stats_book_switch),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpenScope)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.wordbook_scope_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = scopeSummary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.wordbook_scope_selected_n, selectedCount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.wordbook_stats_scope_edit),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+/** 选词范围的一句话摘要（显示在信息条 / 统计卡片上）。 */
+private fun scopeSummaryOf(state: WordbookUiState): String {
+    val scope = state.scope
+    if (scope.isFullRange) return "全范围"
+    val parts = mutableListOf<String>()
+    when (scope.preset) {
+        com.mistakebook.wordbook.data.ScopePreset.ALL -> Unit
+        com.mistakebook.wordbook.data.ScopePreset.UNMASTERED -> parts += "未掌握"
+        com.mistakebook.wordbook.data.ScopePreset.WRONG -> parts += "错词"
+        com.mistakebook.wordbook.data.ScopePreset.MASTERED -> parts += "熟词"
+        com.mistakebook.wordbook.data.ScopePreset.DUE -> parts += "到期"
+    }
+    if (scope.letters.isNotEmpty()) parts += "首字母 ${scope.letters.size} 个"
+    if (scope.categories.isNotEmpty()) parts += "分类 ${scope.categories.size} 个"
+    if (scope.difficulties.isNotEmpty()) parts += "难度 ${scope.difficulties.size} 档"
+    if (scope.includeWords.isNotEmpty()) parts += "手动 ${scope.includeWords.size} 词"
+    if (scope.excludeWords.isNotEmpty()) parts += "排除 ${scope.excludeWords.size} 词"
+    return if (parts.isEmpty()) "全范围" else parts.joinToString(" · ")
 }
 
 

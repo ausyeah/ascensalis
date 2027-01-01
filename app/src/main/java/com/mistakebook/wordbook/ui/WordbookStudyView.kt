@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -104,6 +106,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mistakebook.di.AppContainer
@@ -132,10 +135,17 @@ import com.mistakebook.R
 @Composable
 internal fun StudyView(
     state: WordbookUiState,
-    viewModel: WordbookViewModel
+    viewModel: WordbookViewModel,
+    immersive: Boolean = false,
+    onToggleImmersive: () -> Unit = {}
 ) {
     val isDark = LocalDarkTheme.current
     val currentWord = state.currentWord
+    val textScale = immersiveFontScale(immersive)
+    val labelSmallStyle = MaterialTheme.typography.labelSmall.scaledForImmersive(immersive)
+    val bodySmallStyle = MaterialTheme.typography.bodySmall.scaledForImmersive(immersive)
+    val bodyMediumStyle = MaterialTheme.typography.bodyMedium.scaledForImmersive(immersive)
+    val bodyLargeStyle = MaterialTheme.typography.bodyLarge.scaledForImmersive(immersive)
 
     if (currentWord == null && !state.isLoading) {
         Box(
@@ -166,14 +176,16 @@ internal fun StudyView(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = if (immersive) 8.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // 每日目标进度条已从刷题页撤下：它把首屏占掉一截，而同样的信息
         // （今日已学 / 目标 / 打卡）在「学习统计」页都有完整呈现——
         // 刷题页每一寸都留给题目本身。
 
-        // 模式切换 + 上一题操作栏（熟词/生词标记已并入卡片右上角工具位）
+        // 模式切换 + 上一题操作栏（熟词/生词标记已并入卡片右上角工具位）。
+        // 沉浸模式下整行隐藏（上一题按钮移到卡片右上角工具位），把顶部空间留给卡片。
+        if (!immersive) {
         item {
             Row(
                 modifier = Modifier
@@ -254,6 +266,7 @@ internal fun StudyView(
                 }
             }
         }
+        }
 
         // 单词主纸质卡片
         if (currentWord != null) {
@@ -286,7 +299,8 @@ internal fun StudyView(
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (isDark) Color(0xFF232A46) else PaperPrimaryTint,
-                                modifier = Modifier.padding(bottom = 12.dp)
+                                // 顶部让出 20dp 给卡片右上角工具位（新增全屏按钮后工具位更宽）
+                                modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -310,17 +324,17 @@ internal fun StudyView(
 
                             Text(
                                 text = state.currentSense ?: currentWord.meaning,
-                                fontSize = 26.sp,
+                                fontSize = (26f * textScale).sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Serif,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
-                                lineHeight = 34.sp
+                                lineHeight = (34f * textScale).sp
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = stringResource(R.string.wordbook_sense_quiz_prompt),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = bodySmallStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
@@ -366,7 +380,7 @@ internal fun StudyView(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = currentWord.word,
-                                            fontSize = 26.sp,
+                                            fontSize = (26f * textScale).sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = FontFamily.Serif,
                                             color = MaterialTheme.colorScheme.primary
@@ -389,17 +403,17 @@ internal fun StudyView(
                                         Spacer(Modifier.height(4.dp))
                                         Text(
                                             text = currentWord.pos,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = labelSmallStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         text = currentWord.full.ifBlank { currentWord.meaning },
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = bodyMediumStyle,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center,
-                                        lineHeight = 22.sp
+                                        lineHeight = if (immersive) bodyMediumStyle.lineHeight else 22.sp
                                     )
                                 }
                             }
@@ -413,7 +427,7 @@ internal fun StudyView(
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (isDark) Color(0xFF232A46) else PaperPrimaryTint,
-                                modifier = Modifier.padding(bottom = 12.dp)
+                                modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -437,17 +451,17 @@ internal fun StudyView(
 
                             Text(
                                 text = currentWord.full.ifBlank { currentWord.meaning },
-                                fontSize = 26.sp,
+                                fontSize = (26f * textScale).sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Serif,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
-                                lineHeight = 34.sp
+                                lineHeight = (34f * textScale).sp
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = stringResource(R.string.wordbook_spell_prompt),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = bodySmallStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
@@ -469,7 +483,7 @@ internal fun StudyView(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = currentWord.word,
-                                            fontSize = 26.sp,
+                                            fontSize = (26f * textScale).sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = FontFamily.Serif,
                                             color = MaterialTheme.colorScheme.primary
@@ -490,7 +504,7 @@ internal fun StudyView(
                                         Spacer(Modifier.height(4.dp))
                                         Text(
                                             text = currentWord.pos,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = labelSmallStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -543,7 +557,8 @@ internal fun StudyView(
                                 val headlineSp = wordHeadlineSizeSp(
                                     word = currentWord.word,
                                     availableWidthDp = safeWidthDp,
-                                    fontScale = density.fontScale
+                                    fontScale = density.fontScale,
+                                    maxSizeSp = wordHeadlineMaxSp(immersive)
                                 )
                                 // 用官方排版器量出这行字**实际**有多宽：
                                 // 估算（0.58em/字）总有偏差，而「折行」与「压图标」
@@ -586,7 +601,7 @@ internal fun StudyView(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = currentWord.pos,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = bodySmallStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -621,21 +636,38 @@ internal fun StudyView(
                                     Spacer(Modifier.height(16.dp))
                                     Text(
                                         text = currentWord.full.ifBlank { currentWord.meaning },
-                                        style = MaterialTheme.typography.bodyLarge,
+                                        style = bodyLargeStyle,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        lineHeight = 24.sp
+                                        lineHeight = (24f * textScale).sp
                                     )
                                 }
                             }
                         }
                     }
 
-                    // 右上角工具位：熟词星标 + 发音（义项辨析模式不给，发音=报答案）+ 收藏。
-                    // 三个标记/工具按钮并排在一处，不各占一行的固定位。
+                    // 右上角工具位：熟词星标 + 发音（义项辨析模式不给，发音=报答案）+ 沉浸切换 + 收藏。
+                    // 四个标记/工具按钮并排在一处，不各占一行的固定位。
+                    // 退出按钮与进入按钮同位置同尺寸（收藏左侧紧邻，48dp 触控区）。
                     Row(
                         modifier = Modifier.align(Alignment.TopEnd),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (immersive) {
+                            val hasPrev = state.hasPrevious
+                            IconButton(
+                                onClick = viewModel::previousQuestion,
+                                enabled = hasPrev,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = stringResource(R.string.wordbook_cd_prev_question),
+                                    tint = if (hasPrev) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
                         val isMastered = state.currentProgress?.isMastered == true
                         IconButton(
                             onClick = viewModel::toggleMasterCurrentWord,
@@ -660,6 +692,20 @@ internal fun StudyView(
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = onToggleImmersive,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (immersive) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                contentDescription = stringResource(
+                                    if (immersive) R.string.wordbook_cd_exit_immersive
+                                    else R.string.wordbook_cd_enter_immersive
+                                ),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                         IconButton(
                             onClick = viewModel::toggleFavoriteCurrentWord,
@@ -693,6 +739,7 @@ internal fun StudyView(
                         // 保留刚才的选中状态（isAnswered 仍为 true，
                         // 于是对错颜色照旧显示），但选项不再被锁死。
                         allowReselect = state.allowReselect,
+                        immersive = immersive,
                         onSelect = {
                             val idx = state.options.indexOf(option)
                             if (idx >= 0) viewModel.selectOption(idx)
@@ -1055,9 +1102,17 @@ internal fun QuizOptionRow(
     isAnswered: Boolean,
     /** 已作答但允许改选（回退/切模式重放回来的题）。 */
     allowReselect: Boolean = false,
+    /** 沉浸背单词：选项释义同样放大一档，占位高度同步放宽。 */
+    immersive: Boolean = false,
     onSelect: () -> Unit
 ) {
     val isDark = LocalDarkTheme.current
+    val textScale = immersiveFontScale(immersive)
+    val labelSmallStyle = MaterialTheme.typography.labelSmall.scaledForImmersive(immersive)
+    val bodySmallStyle = MaterialTheme.typography.bodySmall.scaledForImmersive(immersive)
+    val bodyMediumStyle = MaterialTheme.typography.bodyMedium.scaledForImmersive(immersive)
+    val senseSlotDp = if (immersive) OPTION_MEANING_SLOT_SENSE_IMMERSIVE else OPTION_MEANING_SLOT_SENSE
+    val quizSlotDp = if (immersive) OPTION_MEANING_SLOT_QUIZ_IMMERSIVE else OPTION_MEANING_SLOT_QUIZ
 
     // 背景色搭配：深浅色自适应，彻底解决深色模式下冒出惨白底与白字冲突的问题
     val bgColor = when {
@@ -1201,7 +1256,7 @@ internal fun QuizOptionRow(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = option.word.word,
-                            fontSize = 17.sp,
+                            fontSize = (17f * textScale).sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Serif,
                             color = meaningColor,
@@ -1213,7 +1268,7 @@ internal fun QuizOptionRow(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = option.word.pos,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = labelSmallStyle,
                                 color = posColor,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1227,11 +1282,11 @@ internal fun QuizOptionRow(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (isAnswered) option.word.meaning else "",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = bodySmallStyle,
                         color = meaningColor.copy(alpha = 0.85f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.height(OPTION_MEANING_SLOT_SENSE.dp)
+                        modifier = Modifier.height(senseSlotDp.dp)
                     )
                 } else {
                     // 常规四选一模式：词性内联在释义行首（「n. 金属板」），
@@ -1239,12 +1294,12 @@ internal fun QuizOptionRow(
                     // 单行不偏上、双行放得下，四个选项从始至终一样高。
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.height(OPTION_MEANING_SLOT_QUIZ.dp)
+                        modifier = Modifier.height(quizSlotDp.dp)
                     ) {
                         if (option.word.pos.isNotBlank()) {
                             Text(
                                 text = option.word.pos,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = labelSmallStyle,
                                 color = posColor,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1253,7 +1308,7 @@ internal fun QuizOptionRow(
                         }
                         Text(
                             text = option.word.meaning,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = bodyMediumStyle,
                             color = meaningColor,
                             fontWeight = if (isAnswered && (option.isCorrect || option.isSelected)) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 2,
@@ -1290,6 +1345,12 @@ internal fun QuizOptionRow(
  */
 internal const val OPTION_MEANING_SLOT_QUIZ = 40
 
+/**
+ * 沉浸模式的四选一释义区高度（dp）：字号放大 12%，两行占位同步放宽，
+ * 避免原 40dp 固定槽把第二行裁掉。
+ */
+internal const val OPTION_MEANING_SLOT_QUIZ_IMMERSIVE = 48
+
 
 
 /**
@@ -1299,6 +1360,9 @@ internal const val OPTION_MEANING_SLOT_QUIZ = 40
  * 43 字符，刚好全覆盖。未作答时也恒定占位，作答不改变选项高度。
  */
 internal const val OPTION_MEANING_SLOT_SENSE = 36
+
+/** 沉浸模式的义项辨析释义区高度（dp）：随字号放大同步放宽。 */
+internal const val OPTION_MEANING_SLOT_SENSE_IMMERSIVE = 42
 
 /**
  * 题干往下让出的高度（dp），给右上角那排图标让位（v0.0.108）。
@@ -1315,6 +1379,22 @@ internal const val WORD_HEADLINE_TOP_CLEARANCE_DP = 20f
 
 /** 题干（单词本身）的最大字号：设计稿基准值，短单词一律用满。 */
 internal const val WORD_HEADLINE_MAX_SP = 36f
+
+/**
+ * 沉浸背单词的字号倍率：在正常字号基础上约放大 12%。
+ *
+ * 取 1.12 而不是 1.10/1.15：可见放大足够明确，同时不把卡片释义与选项
+ * 撑出截断；长单词仍由实测宽度兜底等比缩放，保证不折行、不越界。
+ */
+internal const val IMMERSIVE_FONT_SCALE = 1.12f
+
+/** 当前模式下的字号倍率。 */
+internal fun immersiveFontScale(immersive: Boolean): Float =
+    if (immersive) IMMERSIVE_FONT_SCALE else 1f
+
+/** 当前模式下的题干最大字号（sp）。 */
+internal fun wordHeadlineMaxSp(immersive: Boolean): Float =
+    WORD_HEADLINE_MAX_SP * immersiveFontScale(immersive)
 
 // 题干的**最小字号被删掉了**（v0.0.102）：
 // 有下限就一定会出现「字号被托到放不下 → 单词折行」这个后门，
@@ -1355,13 +1435,31 @@ internal fun wordHeadlineMaxWidthDp(cardContentWidthDp: Float): Float =
  * 量出来，fontScale 取系统的（用户在设置里放大字号时，单词占的 dp 会同比例
  * 变大，必须一起算进去，否则放大模式下又会压图标）。
  */
-internal fun wordHeadlineSizeSp(word: String, availableWidthDp: Float, fontScale: Float): Float {
-    if (word.isEmpty()) return WORD_HEADLINE_MAX_SP
+internal fun wordHeadlineSizeSp(
+    word: String,
+    availableWidthDp: Float,
+    fontScale: Float,
+    maxSizeSp: Float = WORD_HEADLINE_MAX_SP
+): Float {
+    if (word.isEmpty()) return maxSizeSp
     val availableEm = availableWidthDp / (fontScale * WORD_HEADLINE_EM_PER_CHAR)
     val fit = availableEm / word.length
     // **下限不能破坏「塞得下」这条不变量**：一旦被下限抬到放不下的字号，
     // 单词就只能折行（用户看到的「显示坏了」）。宁可字小一点、也不折行。
     // 真要再大，界面上还有实测宽度的等比缩放兜底。
-    return fit.coerceAtMost(WORD_HEADLINE_MAX_SP)
+    return fit.coerceAtMost(maxSizeSp)
+}
+
+/** 按倍率缩放 TextUnit；Unspecified（NaN）原样返回。 */
+private fun TextUnit.scaledBy(scale: Float): TextUnit =
+    if (value.isNaN()) this else TextUnit(value * scale, type)
+
+/** 沉浸模式下把 MaterialTheme 的字号/行高一起放大一档。 */
+private fun TextStyle.scaledForImmersive(immersive: Boolean): TextStyle {
+    if (!immersive) return this
+    return copy(
+        fontSize = fontSize.scaledBy(IMMERSIVE_FONT_SCALE),
+        lineHeight = lineHeight.scaledBy(IMMERSIVE_FONT_SCALE)
+    )
 }
 

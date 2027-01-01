@@ -139,4 +139,49 @@ class WordHeadlineSizeTest {
             }
         }
     }
+
+    @Test
+    fun `沉浸模式字号倍率约提升一成`() {
+        assertTrue(
+            "沉浸倍率 ${IMMERSIVE_FONT_SCALE} 应在 1.10..1.15",
+            IMMERSIVE_FONT_SCALE in 1.10f..1.15f
+        )
+        assertEquals(1f, immersiveFontScale(false), 0f)
+        assertEquals(IMMERSIVE_FONT_SCALE, immersiveFontScale(true), 0f)
+        assertEquals(WORD_HEADLINE_MAX_SP, wordHeadlineMaxSp(false), 0f)
+        assertEquals(WORD_HEADLINE_MAX_SP * IMMERSIVE_FONT_SCALE, wordHeadlineMaxSp(true), 0f)
+    }
+
+    @Test
+    fun `沉浸模式短词题干放大且长词仍然塞得下`() {
+        val normal = wordHeadlineSizeSp("cat", 224f, 1f)
+        val immersive = wordHeadlineSizeSp("cat", 224f, 1f, maxSizeSp = wordHeadlineMaxSp(true))
+        assertTrue("正常 $normal / 沉浸 $immersive", immersive > normal)
+        assertEquals(wordHeadlineMaxSp(true), immersive, 0f)
+
+        val words = listOf(
+            "cat", "history", "ubiquitous", "sophisticated", "antidisestablishmentarianism"
+        )
+        for (word in words) {
+            for (available in listOf(96f, 224f, 320f)) {
+                for (fontScale in listOf(1f, 1.3f, 2f)) {
+                    val size = wordHeadlineSizeSp(
+                        word, available, fontScale, maxSizeSp = wordHeadlineMaxSp(true)
+                    )
+                    val needed = word.length * realEmPerChar * size * fontScale
+                    assertTrue(
+                        "$word / $available / $fontScale 需要 ${needed}dp（字号 $size）",
+                        needed <= available + 0.05f
+                    )
+                    assertTrue(size <= wordHeadlineMaxSp(true))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `沉浸模式选项释义占位同步放宽`() {
+        assertTrue(OPTION_MEANING_SLOT_QUIZ_IMMERSIVE > OPTION_MEANING_SLOT_QUIZ)
+        assertTrue(OPTION_MEANING_SLOT_SENSE_IMMERSIVE > OPTION_MEANING_SLOT_SENSE)
+    }
 }
