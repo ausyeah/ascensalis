@@ -56,6 +56,7 @@
     <string name="settings_about_download">下载并安装</string>
     <string name="settings_about_downloading">正在下载 %1$d%%</string>
     <string name="settings_about_download_failed">下载失败：%1$s</string>
+    <string name="settings_about_download_in_browser">用浏览器下载</string>
     <string name="settings_about_check_failed">检查失败：%1$s</string>
     <string name="settings_about_install">安装</string>
     <string name="settings_about_ready">安装包已下载好</string>

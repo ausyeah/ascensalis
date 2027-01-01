@@ -273,6 +273,14 @@ internal fun AboutUpdateSection(snackbarHostState: SnackbarHostState) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
+                    // App 内下不动时给一条**能走通的路**：交给系统浏览器下载。
+                    // 浏览器是另一条网络路径（可能配了代理、可能走别的出口），
+                    // 用户也能顺手用下载工具接管——总比对着红字反复重试强。
+                    TextButton(onClick = {
+                        AppUpdate.openDownloadInBrowser(context, current.apkUrl)
+                    }) {
+                        Text(stringResource(R.string.settings_about_download_in_browser))
+                    }
                 }
             }
 

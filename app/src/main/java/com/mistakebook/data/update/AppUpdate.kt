@@ -315,7 +315,10 @@ object AppUpdate {
             _state.value = if (ok) {
                 UpdateState.Ready(version, target)
             } else {
-                UpdateState.Failed("网络中断")
+                // 文案要能指路：只说「网络中断」用户只会再点一次下载。
+                // 点名 GitHub，用户才知道可能是「这个网络连不上 GitHub」，
+                // 而不是 App 坏了。
+                UpdateState.Failed("网络中断，可能连不上 GitHub")
             }
         }
     }
@@ -424,6 +427,23 @@ object AppUpdate {
     /** 打开「新建 issue」页。 */
     fun openIssue(context: Context): Boolean {
         return openUrl(context, ISSUE_URL, "打开 Issue 页失败")
+    }
+
+    /**
+     * 把更新包交给**系统浏览器**下载（v0.0.164）。
+     *
+     * ## 为什么要有这条退路
+     * App 内的下载用的是自己的 OkHttp 客户端，走的是「App 这条网络路径」。
+     * 有些网络（公司网、校园网、部分国内宽带）连不上 GitHub，
+     * 这时 App 内下载会**反复失败**——用户看到的是一句「网络中断」，
+     * 唯一的操作是「再点一次下载」，于是永远下不下来。
+     *
+     * 浏览器是另一条网络路径：它可能配了代理、可能走的是别的出口、
+     * 用户还能顺手用下载工具接管。给一条**明确的出路**，
+     * 比让用户对着一个红字反复重试有用得多。
+     */
+    fun openDownloadInBrowser(context: Context, apkUrl: String): Boolean {
+        return openUrl(context, apkUrl, "打开更新包下载页失败")
     }
 
     private fun openUrl(context: Context, url: String, failureLog: String): Boolean {
