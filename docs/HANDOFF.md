@@ -1,7 +1,7 @@
-# Ascensalis 交接上下文（v0.0.160 发布基线 + v0.0.161 开发中）
+# Ascensalis 交接上下文（v0.0.162 已发布 + v0.0.163 开发中）
 
 > 读完这一份即可继续工作，不需要回看历史会话。
-> 更新时间：2026-12-31。v0.0.160 已发布（移除 AI 生图、函数绘图改为模型工具、聊天交互与错题手势修复）；main 正在做 v0.0.161 的词书体系（切换词书 / 选词范围 / 导入自有词书）、番茄钟目标轮盘跳格修复与默认学科普适化（预置数学 / 英语 / 政治 / 专业课，旧预置「通信原理」就地改造为「专业课」）、复习页 LaTeX 渲染性能优化。
+> 更新时间：2027-01-01。v0.0.162 已发布（v0.0.161 三条功能线 + 导入词书后打开词书列表崩溃的热修）；main 正在做 v0.0.163 的对话页交互修复（搜索框六个点省略号、消息与回复同轮收紧 / 轮次拉大、临时对话按钮改为可切换退出、历史对话改为约屏幕 2/3 宽的抽屉）、背单词沉浸模式（收藏星号左侧的全屏图标）与词书入口归位（切换词书 / 选词范围收进「学习统计」页）。
 >
 > **⚠ 模拟器一律用 MuMu Player**（用户 2026-12-23 明确要求）：自带搜狗输入法、用户能直接打中文。
 > 原 AVD `ascend35` 已删除，**不要重建**。完整手册见本文 §3。
@@ -14,7 +14,7 @@
 - **App**：Ascensalis（错题本 Android 应用），Kotlin + Jetpack Compose (Material3) + Room + DataStore + Retrofit/OkHttp(SSE) + kotlinx.serialization + CameraX + WebView(KaTeX)
 - **GitHub**：`ausyeah/ascensalis`（main 直推是既有节奏，不开 PR；发布以实际 Release 元数据与附件为准）
 - **当前工作副本**：仓库根目录（main）
-- **当前版本**：versionCode 159 / "0.0.159"（`app/build.gradle.kts` 97-98 行；版本提交只准改这两行）
+- **当前版本**：versionCode 162 / "0.0.162"（`app/build.gradle.kts` 97-98 行；版本提交只准改这两行）
 - **本机 private 目录**：`local/`（gitignore）——模拟器工具 APK、测试素材 PDF、API Key 清单（`local/keys/api-keys.md`）、DataStore 备份。`错题本/` 上层还有 autopilot-wt、emu-shots 等历史杂物，与日常工作无关可忽略
 - 测试素材：`local/assets/ep_math1_mock.pdf`（6 页考研数学模拟卷，已推进模拟器 `/sdcard/Download/` 与资料库）
 
@@ -251,9 +251,14 @@ $dev = "127.0.0.1:16384"
 - v0.0.131 后（未发版）：拍题识别 Key 读取修复、抽屉手势让行、左滑改完整图形拼贴 + 互斥协调器、重命名块色系统一、sensenova 直连、缝隙归零
 - README 全面重写 + 20 张截图（16 张新版重拍）
 
-**当前发布基线**（v0.0.160）：移除 AI 生图、函数绘图改为 `plot_function` 模型工具、左侧快捷动作三项且作文并入题目批改、发送回底与视口变化跟随、输入栏 36dp 视觉/48dp 触控、临时对话虚线气泡、右滑看图后左滑只收起、删除 Anki 导出；官方 release 34,982,920 bytes。
+**当前发布基线**（v0.0.162）：v0.0.161 的三条功能线（词书体系 / 番茄钟轮盘与默认学科 / 复习页公式提速）+ v0.0.162 的「导入词书后打开词书列表崩溃」热修（乐观追加与 Room 通知撞车产生重复 id → Compose 重复 key；合并规则改为 `WordbookBookList.withBook` 同 id 就地替换）。官方 release 35,176,398 bytes，sha256 `6de0593273559d296986011f0a2de61d9167d18f0e23d5f04476ef39af123b9b`。
 
-**当前工作区（v0.0.161，未提交）**：词书体系（可切换词书、选词范围、导入自有词书；词书库 v2 → v3 迁移，用户熟练度 / 错词本 / 打卡流水一条不丢）、番茄钟目标轮盘跳格修复与默认学科普适化（预置数学 / 英语 / 政治 / 专业课，旧预置「通信原理」就地改造为「专业课」并保留 id）、复习页公式渲染提速（KaTeX 页面预热 + 滚动期间暂缓渲染，只改时机不改渲染结果）。本机 release 包实测 35,164,402 bytes（相对 v0.0.160 官方 34,982,920 bytes 为 +181,482 bytes / +0.52%，其中词书数据占 85,182 bytes）。证据见本轮交付报告与 `app/src/test/snapshots/images`。
+**当前工作区（v0.0.163，未提交）**：
+
+- **对话页四项交互修复**：搜索框提示改为六个点「……」（`library_search_hint` / `wordbook_library_search_hint`，不动布局与 UI 结构）；消息列表去掉统一 `spacedBy(10.dp)`，改为按相邻角色决定间距——同轮（我发 → 它答）收紧到 2dp，跨轮（上一轮 → 下一轮）拉大到 20dp（`chatMessageGapDp`）；顶栏临时对话按钮改为**切换**语义（`temporaryChatToggleAction`），临时会话下横幅常驻「退出临时对话」，退出后回到进入前的普通会话（`returnToNormalChatFromTemporary`，栈里没有普通会话才开一条自由会话）；历史对话抽屉宽度由 Material 默认 360dp 改为**屏幕宽度 2/3**（`chatDrawerWidthDp`），右侧留出约 1/3 对话区。
+- **背单词沉浸模式 + 词书入口归位**：单词卡右上角工具位在「收进生词本」左侧新增全屏图标，沉浸态隐藏门户顶栏与页签、字号 ×1.12（`IMMERSIVE_FONT_SCALE`）、同一位置切换为退出图标、返回键先退沉浸；词书切换与选词范围的入口从背单词页与设置页统一收进「学习统计」页顶部卡片，换词书实现只剩 `WordbookViewModel.switchBook` 一份。
+
+全量单测 259 类 / 2090 例 0 失败；主工作树 debug APK 45,149,991 bytes。证据见 `D:\Projects\_emulator-evidence\ascensalis-immersive-final-20270101\REPORT.md` 与 `D:\Projects\_emulator-evidence\ascensalis-chat-ui-final-20270101\REPORT.md`。
 
 **待办 / 已知问题**：
 1. **商汤 flash 429**：账号配额问题——等窗口放行或用户提额后，重跑拍题全流程可入库一道题并补拍 README 的 edit-result / question-detail / print-options / home-questions / upload / final-pdf（这 6 张暂用旧版截图，界面差异极小）

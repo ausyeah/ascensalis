@@ -1,5 +1,141 @@
 # 架构与功能设计决策 (Architecture & Feature Decisions)
 
+## 番茄钟统计页的「今天」改为经状态注入 (2027-01-01)
+
+### 背景与痛点
+统计页的近 7 天柱状图带**星期标签**，标签按「今天」倒推 6 天得出；单日卡还有
+「后一天」翻页边界和选中柱的「M月d日」读数。以前这三处各自调 `LocalDate.now()`：
+
+1. **同一次渲染里三处各取一次日期**——跨零点会算出三个不同的「今天」，
+    柱子的星期与读数日期对不上。
+2. **视觉回归长期是红的**：Paparazzi 基准图烤的是**运行当天**的星期，
+    于是 `verifyPaparazziDebug` **每过一天就必然失败一次**。
+    这条红项和功能改动毫无关系，却会掩盖真正的视觉回归，也逼着人反复重录基准图。
+
+### 决策内容
+1. **「今天」由快照带出来**：`PomodoroStats.Snapshot` 新增 `today` 字段，
+    在 `snapshot()` 里写入当天的 `yyyy-MM-dd`。
+2. **状态透传到 UI**：`PomodoroUiState` 新增 `today`，ViewModel 用
+    `today = snapshot.today` 注入；`PomodoroStatsTab` 的三处日期判断
+    （星期标签、单日翻页边界、选中读数）全部改读 `state.today`，
+    整个文件不再出现 `LocalDate.now()`。
+3. **基准图用固定日期**：`UiScreenshotTest` 用常量 `POMODORO_STATS_FIXED_TODAY`
+    （`2026-12-31`）而不是当天，番茄钟与词书两处打卡数据都用它生成，
+    基准图从此永久稳定、且与已入库的 golden 逐像素一致，**不需要重录**。
+
+### 影响面
+`PomodoroStats`（Snapshot + today 字段）、`PomodoroViewModel`（UiState + 注入）、
+`PomodoroStatsTab`（Last7Bars 增 today 参数、三处日期改读状态）、
+`UiScreenshotTest`（固定日期常量）。契约测试 `PomodoroStatsTodaySourceTest`（4 例）
+钉死「统计页 UI 不得直接取系统日期」与「基准图必须用固定日期」。
+
+## 历史对话抽屉宽度取屏幕的 2/3 (2027-01-01)
+
+### 背景与痛点
+历史对话用 `ModalNavigationDrawer` 挂在对话页上，一直沿用 Material3 `ModalDrawerSheet`
+的默认 360dp 宽。在 400dp 宽的手机上，360dp 只剩 40dp 的底层内容可见，抽屉看上去
+「吃满整屏」，既不像抽屉也看不出它盖在对话之上。
+
+### 决策内容
+1. **宽度按实际屏宽算 2/3**：`chatDrawerWidthDp(screenWidthDp) = screenWidthDp * 2 / 3`，
+   用 `LocalConfiguration.current.screenWidthDp` 取值，横竖屏/分屏切换自动跟随，
+   不再依赖任何固定 dp 值。
+2. **右侧必须留出约 1/3**：抽屉是「覆盖在对话之上」而不是「整页切换」，
+   留出的那条对话区与遮罩是抽屉语义的视觉证据。
+3. **取整方向固定向下**：用整数截断而非四舍五入，保证任何屏宽下右侧都至少留出 1/3，
+   不会出现窄屏上抽屉反而更满的情况。
+
+### 影响面
+`ChatScreen` 新增 `chatDrawerWidthDp()` 纯函数并给 `ModalDrawerSheet` 显式 modifier；
+契约测试 `ChatDrawerWidthTest`（3 例）守住 2/3 口径与「不再吃 Material 默认宽度」。
+
+## 临时对话的退出落点定为「进入前的那条普通会话」 (2027-01-01)
+
+### 背景与痛点
+旧版顶栏的临时对话按钮只会「再开一条临时会话」，进了临时对话就没有出口：
+用户反馈「进入临时对话就不能恢复正常功能」。更糟的是退出会话时统一 `popToHome()`，
+直接把人甩回首页，想回刚才那条普通会话只能自己重新找。
+
+### 决策内容
+1. **同一入口按状态切换**：`temporaryChatToggleAction(isTemporary)` 纯函数决定
+   `ENTER` / `EXIT`；普通会话点它进入临时对话，临时对话里再点它（或点横幅上的
+   「退出临时对话」文字按钮）就退出。图标沿用虚线对话气泡，只换无障碍说明。
+2. **退出落点是「进入临时对话之前的那条普通会话」**：`returnToNormalChatFromTemporary()`
+   读返回栈的上一条入口，判定它是普通会话（`sessionById(id)?.temporary == false`）就
+   `popBackStack()` 回去——那条会话的消息与界面状态原样保留，普通对话能力完全恢复。
+3. **栈里没有普通会话时开一条普通自由会话**，而不是把用户困在临时模式或甩回首页；
+   临时会话本身按原口径归档（空会话直接丢弃）。
+
+### 影响面
+`ChatScreen` 新增 `TemporaryChatToggleAction` / `temporaryChatToggleAction()`，
+`TemporaryChatBanner` 增加常驻的「退出临时对话」文字按钮；
+`MistakeBookNavHost` 新增 `returnToNormalChatFromTemporary()` 与 `onExitTemporaryConversation`
+回调；`strings.xml` 新增 `chat_temporary_exit`。契约测试 `ChatTemporaryToggleTest`（4 例）守住这些约束。
+
+## 词书切换入口归属「学习统计」页 (2026-12-31)
+
+### 背景与痛点
+词书切换、选词范围、导入词书三个入口原先散在两处：背单词页顶部的「词书：X / 范围：Y」信息条，
+以及设置页「学习」分组里的「当前词书」一行。两处各有实现（设置页还有一份自己的 `switchWordbook`），
+用户要在两个语义完全不同的页面里找同一个操作，设置页那一行还分不清「背哪本书」算学习参数还是应用设置。
+
+### 决策内容
+1. **入口统一收进「学习统计」页**：页面顶部新增一张入口卡片，上半是「当前词书 / 切换词书 ›」，
+   下半是「选词范围 / 设置范围 ›」并显示当前范围词数。
+2. **背单词页与设置页都不再提供入口**：背单词页是高频沉浸场景，顶部信息条会挤占题目空间、
+   干扰「这一题要背什么」的专注感；设置页是「填表式」页面，词书切换与「每日新词上限」
+   混在一起反而更难理解。放到学习统计页后，「当前词书 + 选词范围 + 词库总览 + 打卡 + 每日目标」
+   形成同一组学习侧信息，一眼可见。
+3. **换词书的实现只剩一份**：删除只服务设置页的 `WordbookBookPickerDialog` 与设置页 ViewModel 里的
+   `switchWordbook()`，统一走 `WordbookViewModel.switchBook`，避免两处口径打架。
+
+### 影响面
+`WordbookStatsView` 新增入口卡片；`WordbookScreen` 删除 `WordbookBookBar`，
+弹层（`WordbookBookSheet` / `WordbookScopeSheet`）改由统计页回调触发；
+`SettingsIntegrationSections` / `SettingsViewModel` 删除旧入口与 `switchWordbook`；
+`ui/wordbook/WordbookBookSheet` 删除 `WordbookBookPickerDialog`；
+`strings.xml` 随之增删 5 个 key。契约测试 `WordbookImmersiveContractTest`（6 例）守住这些约束。
+
+## 沉浸背单词模式的字号倍率定为 1.12 (2026-12-31)
+
+### 背景与痛点
+用户要求「沉浸背单词时字体等稍微大一点点」——不是显著放大，但又要能一眼看出区别。
+倍率太小等于没做，太大则长释义会被固定高度的槽裁掉第二行。
+
+### 决策内容
+1. **倍率定为 1.12**：`IMMERSIVE_FONT_SCALE = 1.12f`，题干、选项释义、词性/标签
+   （`labelSmall` / `bodySmall` / `bodyMedium`）同步放大。
+2. **释义槽同步放宽**：四选一释义槽 40→48dp、义项辨析释义槽 36→42dp，
+   避免放大后裁行。
+3. **题干最大字号同步放大**：36sp → 40.32sp，仍由实测宽度兜底等比缩放，
+   保证单词绝不折行、绝不越界。
+
+### 影响面
+`WordbookStudyView` 新增 `immersiveFontScale` / `wordHeadlineMaxSp` / `scaledForImmersive`，
+并放宽两处释义槽高。倍率、放大后长词仍能塞下、槽高同步三项各有单测
+（`WordHeadlineSizeTest`）。
+
+## 沉浸背单词模式时隐藏门户顶栏 (2026-12-31)
+
+### 背景与痛点
+「沉浸」意味着整屏只剩单词。但门户顶栏（错题本/背单词/番茄钟/设置）和词书页签
+属于导航层，留着就不是沉浸；可一旦隐藏，用户就找不到回别的模块的路。
+
+### 决策内容
+1. **状态上报**：沉浸态由 `WordbookScreen` 通过 `onImmersiveChange` 上报给 `MainPortalScreen`，
+   门户顶栏随之隐藏。
+2. **横滑一起锁死**：门户与词书内两处横滑翻页在沉浸态都禁用——
+   顶栏一隐藏还能滑到别的子页，用户会找不到回来的路。
+3. **返回键交给内层**：`BackHandler(enabled = immersive) { immersive = false }`，
+   沉浸态按返回只退沉浸、不离开页面、不退出应用；门户级的返回键在沉浸态一并禁用，
+   避免两个 `BackHandler` 抢同一个按键。
+4. **状态用 `rememberSaveable` + `DisposableEffect` 复位**：页面销毁时把门户顶栏恢复，
+   避免离开背单词页后顶栏永久消失。
+
+### 影响面
+`MainPortalScreen` 新增 `wordbookImmersive` 状态与顶栏/翻页条件；
+`WordbookScreen` 新增 `immersive` 状态、`BackHandler` 与页签/统计块的隐藏条件。
+
 ## 照片 OCR 增强功能调整为拍照页可选四档强度 (2024-10)
 
 ### 背景与痛点
