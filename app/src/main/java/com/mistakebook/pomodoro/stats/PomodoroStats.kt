@@ -54,6 +54,16 @@ object PomodoroStats {
     )
 
     data class Snapshot(
+        /**
+         * 快照对应的「今天」（`yyyy-MM-dd`）。
+         *
+         * 统计页的星期标签、单日翻页边界都按这个日期渲染。
+         * 以前 UI 自己调 `LocalDate.now()`，同一次快照里三处各算一次，
+         * 跨零点会算出三个不同的「今天」；更重要的是 Paparazzi 基准图
+         * 烤的是运行当天的星期，**每过一天就必然对不上**，视觉回归长期是红的。
+         * 现在由快照把日期带出来，UI 只读状态，基准图固定用同一份注入值。
+         */
+        val today: String = "",
         val todaySec: Long = 0L,
         val todayPomodoros: Int = 0,
         val streakDays: Int = 0,
@@ -162,6 +172,7 @@ object PomodoroStats {
         }
 
         return Snapshot(
+            today = today.toString(),
             todaySec = todaySec,
             todayPomodoros = todayPomodoros,
             streakDays = streak,

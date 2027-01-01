@@ -40,6 +40,14 @@ data class PomodoroUiState(
     val finished: Boolean = false,
     val interruptedByReboot: Boolean = false,
     // ---- 统计（只在记录变化时刷新，不跟秒 tick）----
+    /**
+     * 统计快照里的「今天」（`yyyy-MM-dd`）。
+     *
+     * 统计页的星期标签与单日翻页边界都按它渲染，不再由 UI 各自调
+     * `LocalDate.now()`——那样跨零点会算出三个不同的「今天」，
+     * 且 Paparazzi 基准图每过一天就对不上。
+     */
+    val today: String = "",
     val todaySec: Long = 0L,
     val todayPomodoros: Int = 0,
     val streakDays: Int = 0,
@@ -174,6 +182,7 @@ class PomodoroViewModel(
                     showNewSubject = values[7] as Boolean,
                     statsRange = values[8] as StatsRange,
                     message = values[9] as String?,
+                    today = snapshot.today,
                     todaySec = snapshot.todaySec,
                     todayPomodoros = snapshot.todayPomodoros,
                     streakDays = snapshot.streakDays,

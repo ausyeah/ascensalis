@@ -218,7 +218,7 @@ internal fun StatsTab(
                 tasks = state.singleDayTasks,
                 // 翻到今天就挡住「后一天」：统计是已发生的事实，
                 // 翻到未来只会看到空白，还会让人以为数据丢了
-                nextEnabled = state.singleDay < LocalDate.now().toString(),
+                nextEnabled = state.singleDay < state.today,
                 onPrev = { onShiftDay(-1L) },
                 onNext = { onShiftDay(1L) }
             )
@@ -277,7 +277,7 @@ internal fun StatsTab(
         // ---- 近 7 天（离今天最近的动态窗口，排在月/季之前）----
         item {
             StatsCard(title = stringResource(R.string.pomodoro_stats_last7)) {
-                Last7Bars(values = state.last7)
+                Last7Bars(values = state.last7, today = state.today)
             }
         }
 
@@ -972,15 +972,19 @@ private fun modeLabel(mode: String): String = when (mode) {
  * 与 [WeekBars] 同样支持手指停留 / 点击读数。
  */
 @Composable
-private fun Last7Bars(values: List<Long>) {
-    val bars = remember(values) {
+private fun Last7Bars(values: List<Long>, today: String) {
+    // 「今天」由状态注入（快照里带出来），不在这里取系统日期：
+    // 否则星期标签每过一天就变一次，Paparazzi 基准图必然长期对不上。
+    val todayDate = remember(today) {
+        runCatching { LocalDate.parse(today) }.getOrNull()
+    }
+    val bars = remember(values, todayDate) {
         val days = values.asReversed()
         val max = days.maxOrNull()?.coerceAtLeast(60L) ?: 60L
-        val today = LocalDate.now()
         days.mapIndexed { index, sec ->
             Triple(
-                today.minusDays((6 - index).toLong())
-                    .format(DateTimeFormatter.ofPattern("E")),
+                todayDate?.minusDays((6 - index).toLong())
+                    ?.format(DateTimeFormatter.ofPattern("E")) ?: "",
                 sec,
                 (sec.toFloat() / max.toFloat()).coerceIn(0f, 1f)
             )
@@ -1044,9 +1048,10 @@ private fun Last7Bars(values: List<Long>) {
     // 读数行：选中某天时显示「周三 · 时长」（连同日期更实用）
     if (selected in bars.indices) {
         Spacer(Modifier.height(4.dp))
-        val dayText = remember(selected) {
-            LocalDate.now().minusDays((6 - selected).toLong())
-                .format(DateTimeFormatter.ofPattern("M月d日"))
+        // 同样用注入的「今天」，与柱子的星期标签保持同一基准。
+        val dayText = remember(selected, todayDate) {
+            todayDate?.minusDays((6 - selected).toLong())
+                ?.format(DateTimeFormatter.ofPattern("M月d日")) ?: ""
         }
         Text(
             text = stringResource(R.string.pomodoro_bar_selected_summary, dayText, bars[selected].first, formatDuration(bars[selected].second)),

@@ -15,8 +15,11 @@ import com.mistakebook.pomodoro.StatsTab
 import com.mistakebook.pomodoro.TimerTab
 import com.mistakebook.pomodoro.stats.PomodoroStats
 import com.mistakebook.pomodoro.stats.StatsRange
+import com.mistakebook.wordbook.data.BuiltinBooks
+import com.mistakebook.wordbook.data.ScopePreset
 import com.mistakebook.wordbook.data.Word
 import com.mistakebook.wordbook.data.WordProgress
+import com.mistakebook.wordbook.data.WordScope
 import com.mistakebook.wordbook.ui.DayStat
 import com.mistakebook.wordbook.ui.QuizOption
 import com.mistakebook.wordbook.ui.StudyMode
@@ -47,6 +50,17 @@ import java.time.LocalDate
  *       拷入 docs/screenshots/ 供 README 引用
  */
 class UiScreenshotTest {
+
+    /**
+     * 番茄钟统计页基准图用的固定「今天」。
+     *
+     * 统计页的近 7 天柱状图带**星期标签**，标签按「今天」倒推 6 天得出。
+     * 以前这里用 `LocalDate.now()`，基准图烤的是**运行当天**的星期，
+     * 于是每过一天 `verifyPaparazziDebug` 就必然红一次——一条永远修不好的
+     * 视觉回归。改成固定日期后基准图永久稳定，且与已入库的 golden 完全一致，
+     * 不需要重新录制。
+     */
+    private val POMODORO_STATS_FIXED_TODAY = "2026-12-31"
 
     @get:Rule
     // compileSdkVersion 覆盖为 34：Compose 1.8 在 SDK 35 分支会调用
@@ -92,7 +106,9 @@ class UiScreenshotTest {
     }
 
     private fun wordbookStatsState(): WordbookUiState {
-        val today = LocalDate.now()
+        // 与番茄钟统计页同一口径：用固定的「今天」生成打卡数据，
+        // 否则基准图里的格子会随运行日期整体平移。
+        val today = LocalDate.parse(POMODORO_STATS_FIXED_TODAY)
         fun stat(daysAgo: Long, studied: Int, correct: Int, total: Int) = DayStat(
             dayMs = today.minusDays(daysAgo).toEpochDay() * 86_400_000L,
             studiedCount = studied,
@@ -109,7 +125,15 @@ class UiScreenshotTest {
             weeklyDayStats = (6L downTo 0L).mapIndexed { i, d -> stat(d, 8 + i * 3, 6 + i * 2, 10 + i * 3) },
             monthDayStats = (29L downTo 0L).mapIndexed { i, d -> stat(d, i % 25, i % 22, (i % 28) + 2) },
             streakDays = 6,
-            dailyGoal = 30
+            dailyGoal = 30,
+            currentBookId = BuiltinBooks.KAOYAN,
+            currentBookName = "考研核心词",
+            scope = WordScope(
+                bookId = BuiltinBooks.KAOYAN,
+                preset = ScopePreset.UNMASTERED,
+                letters = setOf("a", "b")
+            ),
+            scopeSelectedCount = 1832
         )
     }
 
@@ -153,12 +177,16 @@ class UiScreenshotTest {
     }
 
     private fun pomodoroStatsState(): PomodoroUiState {
-        val today = LocalDate.now()
+        // 固定「今天」：统计页的星期标签与单日翻页边界都按它渲染。
+        // 用 LocalDate.now() 的话，基准图烤的是运行当天的星期，
+        // 每过一天 verifyPaparazziDebug 必然红。
+        val today = LocalDate.parse(POMODORO_STATS_FIXED_TODAY)
         val last7 = listOf(3600L, 5400L, 0L, 7200L, 2700L, 6300L, 3600L)
         return PomodoroUiState(
             tasks = listOf(PomodoroTask(id = 1, name = "高数强化 · 660 错题", subjectId = 1)),
             subjects = listOf(Subject(id = 1, name = "数学"), Subject(id = 2, name = "英语")),
             statsRange = StatsRange.TODAY,
+            today = POMODORO_STATS_FIXED_TODAY,
             todaySec = 3_600,
             todayPomodoros = 3,
             streakDays = 12,
@@ -195,6 +223,19 @@ class UiScreenshotTest {
         paparazzi.snapshot(name = "wordbook-study") {
             MistakeBookTheme {
                 StudyView(state = wordbookStudyState(), viewModel = mockk(relaxed = true))
+            }
+        }
+    }
+
+    @Test
+    fun wordbookStudyImmersive() {
+        paparazzi.snapshot(name = "wordbook-study-immersive") {
+            MistakeBookTheme {
+                StudyView(
+                    state = wordbookStudyState(),
+                    viewModel = mockk(relaxed = true),
+                    immersive = true
+                )
             }
         }
     }
