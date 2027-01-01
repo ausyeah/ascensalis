@@ -313,7 +313,12 @@ internal fun ChatHistorySheet(
                     // 自由会话 questionId 是 null，光传它等于没传——
                     // ViewModel 会去找「那条空的自由会话」，找不到就**新建一条空的**，
                     // 于是点历史记录进去是一片空白，而且每点一次多插一条孤儿会话。
-                    onOpen = { onOpenSession(item.session.id, item.session.questionId) },
+                    onOpen = {
+                        // 选完会话先合抽屉再导航：否则旧页面的抽屉留在返回栈里，
+                        // 回来时还盖着对话；与「点功能入口 / 新对话」同一口径。
+                        scope.launch { drawerState.close() }
+                        onOpenSession(item.session.id, item.session.questionId)
+                    },
                     onRename = {
                         renameText = item.session.title
                         renaming = item

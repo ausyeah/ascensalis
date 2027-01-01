@@ -170,6 +170,8 @@ private const val CHAT_GALLERY_MAX = 9
 @Composable
 internal fun MessageBubble(
     message: ChatMessage,
+    /** 由列表按相邻消息的角色注入的垂直间距（同轮收紧 / 轮次拉大）。 */
+    modifier: Modifier = Modifier,
     /** 屏幕上方相邻消息与本条同角色：相接角收窄（连发黏列）。 */
     aboveSameRole: Boolean = false,
     /** 屏幕下方相邻消息同角色。 */
@@ -211,7 +213,7 @@ internal fun MessageBubble(
     val isSummary = message.role == ChatRole.SYSTEM &&
         message.content.startsWith(ChatContextAssembler.SUMMARY_PREFIX)
     if (isSummary) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.chat_summary_bubble_title),
                 style = MaterialTheme.typography.labelSmall,
@@ -242,13 +244,15 @@ internal fun MessageBubble(
         // 只有「题目上下文」渲染成卡片；功能入口的隐藏指令（【…模式】开头、
         // 无元信息）不给用户看——它是发给模型的规则，展开读到的只会是困惑。
         if (QuestionContext.parse(message.content).hasMeta) {
-            QuestionContextCard(content = message.content, mathRenderer = mathRenderer)
+            Box(modifier = modifier) {
+                QuestionContextCard(content = message.content, mathRenderer = mathRenderer)
+            }
         }
         return
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
         // 连发清角：与同角色相邻的一侧收 4dp（保一丝间隙感不焊死），

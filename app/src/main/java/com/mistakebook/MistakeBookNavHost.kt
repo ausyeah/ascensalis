@@ -119,6 +119,33 @@ fun MistakeBookNavHost(
     }
 
     /**
+     * 退出临时对话后的落点：回到进入临时对话前的那条普通会话（原界面状态
+     * 仍在返回栈里，不丢）；栈里没有普通会话时开一条普通自由会话。
+     * 旧版从临时对话退出只能 popToHome，用户会觉得「进了临时就回不去正常」。
+     */
+    suspend fun returnToNormalChatFromTemporary() {
+        val previous = navController.previousBackStackEntry
+        val previousRoute = previous?.destination?.route
+        val previousSessionId = previous?.arguments?.getLong("sessionId")
+            ?.takeIf { it != Routes.CHAT_FREE }
+        val previousIsNormalChat = previousRoute != null &&
+            previousRoute.startsWith("${Routes.CHAT}/") &&
+            (
+                previousSessionId == null ||
+                    container.chatRepository.sessionById(previousSessionId)?.temporary == false
+                )
+        if (previousIsNormalChat) {
+            navController.popBackStack()
+        } else {
+            val normalId = container.chatRepository.openFreeSession()
+            navController.navigate(Routes.chat(null, normalId)) {
+                popUpTo(Routes.HOME) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    /**
      * F6：提交整批连拍成果。drainCropped 取走文件后**不能**再清空批次
      * ——识别任务还要读这些文件，删了就全批失败。只跳进度页第一张 task，
      * 其余在进度页按组列表可见（groupPosition）。
@@ -691,6 +718,8 @@ fun MistakeBookNavHost(
                         popToHome()
                     } else {
                         scope.launch {
+                            // 先判定再归档：归档会把 temporary 摘掉/删会话。
+                            val wasTemporary = container.chatRepository.sessionById(leaving)?.temporary == true
                             runCatching { container.chatRepository.archiveTemporaryOnExit(leaving) }
                             // 一条消息都没发过就退出：这条会话整条删掉，不留记录。
                             // 草稿也一起清——它绑在一条已经不存在的会话上，留着只是垃圾。
@@ -699,7 +728,8 @@ fun MistakeBookNavHost(
                                     container.settingsStore.setChatDraft(leaving, "")
                                 }
                             }
-                            popToHome()
+                            // 临时对话返回后回到普通对话；普通会话保持原口径回主页。
+                            if (wasTemporary) returnToNormalChatFromTemporary() else popToHome()
                         }
                     }
                 },
@@ -716,11 +746,30 @@ fun MistakeBookNavHost(
                     navController.navigate(Routes.chat(questionId, sessionId))
                 },
                 onNewTemporaryConversation = {
-                    // 临时对话是**全新的一条**（不复用空会话）：退出时整条删掉，
-                    // 复用别人的会话会连同别人的记录一起删掉。
+                    // 临时对话是**全新的一条**（不复用空会话）：退出时归档/删除，
+                    // 复用别人的会话会连同别人的记录一起动。
                     scope.launch {
                         val id = container.chatRepository.openTemporarySession()
                         navController.navigate(Routes.chat(null, id))
+                    }
+                },
+                onExitTemporaryConversation = {
+                    // 顶栏切换按钮 / 临时对话横幅的退出入口：归档当前临时会话
+                    // （空会话直接删）并回到普通对话，正常对话的数据与能力全部恢复。
+                    val leaving = rawSession.takeIf { it != Routes.CHAT_FREE }
+                    if (leaving != null) {
+                        container.pendingTool?.let { mine ->
+                            if (mine.sessionId == leaving) container.pendingTool = null
+                        }
+                        scope.launch {
+                            runCatching { container.chatRepository.archiveTemporaryOnExit(leaving) }
+                            runCatching {
+                                if (container.chatRepository.discardIfEmpty(leaving)) {
+                                    container.settingsStore.setChatDraft(leaving, "")
+                                }
+                            }
+                            returnToNormalChatFromTemporary()
+                        }
                     }
                 },
                 // 抽屉底部「已归档对话」（v0.0.127，issue #41）：直达归档页，

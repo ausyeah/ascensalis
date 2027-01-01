@@ -151,6 +151,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
@@ -166,6 +167,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
  * 一次十几张既慢也没意义，真需要更多分几次选。
  */
 private const val CHAT_GALLERY_MAX = 9
+
+/** 右上角临时对话按钮在当前会话里的语义：普通会话进入临时对话，临时会话退出。 */
+internal enum class TemporaryChatToggleAction { ENTER, EXIT }
+
+/** 顶栏 / 横幅共用同一个切换判定（纯函数，单测见 ChatTemporaryToggleTest）。 */
+internal fun temporaryChatToggleAction(isTemporary: Boolean): TemporaryChatToggleAction =
+    if (isTemporary) TemporaryChatToggleAction.EXIT else TemporaryChatToggleAction.ENTER
+
+/**
+ * 历史对话抽屉宽度（dp）：按实际屏幕宽度取 2/3（整数截断），
+ * 右侧留出约 1/3 对话区可见。
+ */
+internal fun chatDrawerWidthDp(screenWidthDp: Int): Int = screenWidthDp * 2 / 3
 
 /** 选文档。PDF 单独列出，因为部分文件管理应用不会把 .pdf 归到 text 类型。 */
 
@@ -195,8 +209,10 @@ fun ChatScreen(
     onOpenCamera: () -> Unit = {},
     /** 抽屉里点了另一条历史会话（v0.0.96）：由 NavHost 导航过去。 */
     onOpenSession: (sessionId: Long, questionId: Long?) -> Unit = { _, _ -> },
-    /** 右上角：开一条临时对话，退出即删（v0.0.96）。 */
+    /** 右上角：普通会话里点它进入临时对话（新建一条临时会话）。 */
     onNewTemporaryConversation: () -> Unit = {},
+    /** 临时会话里再点同一入口 / 横幅退出键：退出临时对话并恢复正常对话。 */
+    onExitTemporaryConversation: () -> Unit = {},
     /** 抽屉底部「已归档对话」（v0.0.127，issue #41）。 */
     onOpenArchivedSessions: () -> Unit = {}
 ) {
@@ -488,9 +504,12 @@ fun ChatScreen(
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-    // 历史抽屉（v0.0.96）：右滑边缘或点左上角滑出，盖住大半屏。
-    // ModalNavigationDrawer 自带边缘手势，不用自己写拖拽判定。
+    // 历史抽屉（v0.0.96）：右滑边缘或点左上角滑出，盖住对话之上。
+    // ModalNavigationDrawer 自带边缘手势、遮罩与返回键处理，不用自己写拖拽判定。
     val drawerState = rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    // 抽屉宽度取实际屏幕宽度的 2/3（旧版用 Material 默认 360dp，在 400dp 宽
+    // 手机上几乎吃满整屏）。用 LocalConfiguration 跟随横竖屏/分屏变化。
+    val drawerWidth = chatDrawerWidthDp(LocalConfiguration.current.screenWidthDp).dp
 
     // 退出会话统一走 onBack：NavHost 在那里判断「是不是临时对话」并决定删不删。
     // 不接住系统返回键的话，系统自己 pop 栈，删临时对话的那一步就被跳过了。
@@ -504,7 +523,7 @@ fun ChatScreen(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(modifier = Modifier.width(drawerWidth)) {
                 ChatHistorySheet(
                     container = container,
                     drawerState = drawerState,
@@ -551,15 +570,27 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    // 右上角：临时对话（v0.0.96）。退出就删，用来问那种
-                    // 「不想留在历史里」的问题。普通新对话的入口在首页与历史页。
-                    IconButton(onClick = onNewTemporaryConversation) {
+                    // 右上角：临时对话切换（v0.0.96 进入 / 本轮改为可切换）。
+                    // 普通会话里点它进入一条新的临时对话；已经在临时对话里时
+                    // 再点同一入口就是退出（图标仍是虚线对话气泡，与左侧同一
+                    // 线宽与 tint），不再单向锁死在临时模式里。
+                    IconButton(
+                        onClick = {
+                            when (temporaryChatToggleAction(state.temporary)) {
+                                TemporaryChatToggleAction.ENTER -> onNewTemporaryConversation()
+                                TemporaryChatToggleAction.EXIT -> onExitTemporaryConversation()
+                            }
+                        }
+                    ) {
                         Icon(
                             // v0.0.160：临时对话改回**虚线对话气泡**——与左侧
                             // 菜单钮同一线宽、同一 tint，语义上「一条临时对话」
                             // 比「新对话方框」更准确。
                             painter = painterResource(R.drawable.ic_temp_chat_bubble),
-                            contentDescription = stringResource(R.string.chat_temporary_new),
+                            contentDescription = stringResource(
+                                if (state.temporary) R.string.chat_temporary_exit
+                                else R.string.chat_temporary_new
+                            ),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(24.dp)
                         )
@@ -582,7 +613,7 @@ fun ChatScreen(
             // 界面必须把「现在在临时对话里、退出后会去哪」讲清楚，
             // 否则用户以为聊的内容凭空消失了。
             if (state.temporary) {
-                TemporaryChatBanner()
+                TemporaryChatBanner(onExit = onExitTemporaryConversation)
             }
             Box(modifier = Modifier.weight(1f)) {
                 if (state.loading) {
@@ -872,7 +903,7 @@ private fun OcrProgressBar(stage: String) {
  * 聊到一半才想起来「这是临时对话」已经晚了。
  */
 @Composable
-private fun TemporaryChatBanner() {
+private fun TemporaryChatBanner(onExit: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
         modifier = Modifier
@@ -880,7 +911,9 @@ private fun TemporaryChatBanner() {
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, top = 2.dp, bottom = 2.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -894,8 +927,21 @@ private fun TemporaryChatBanner() {
             Text(
                 text = stringResource(R.string.chat_temporary_banner),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
             )
+            // 明确的可点击退出入口：顶栏图标是同一个切换开关，但横幅上
+            // 常驻一颗文字按钮，用户不用猜「再点一下那个气泡会怎样」。
+            TextButton(
+                onClick = onExit,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_temporary_exit),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }

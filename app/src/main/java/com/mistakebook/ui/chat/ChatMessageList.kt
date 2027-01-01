@@ -160,6 +160,33 @@ import androidx.compose.foundation.gestures.scrollBy
  */
 private const val CHAT_GALLERY_MAX = 9
 
+/**
+ * 同轮内（用户消息 → 其回复）的列表垂直间距（dp）。
+ *
+ * 收紧：问答属于同一组，气泡下方还有操作图标行，间距再大就像隔了一轮。
+ */
+internal const val CHAT_MESSAGE_SAME_TURN_GAP_DP = 2
+
+/**
+ * 轮次之间（上一轮结束 → 下一轮用户消息）的列表垂直间距（dp）。
+ *
+ * 拉大：让轮次分隔明显大于「消息-回复」间距，一眼能看清对话节奏。
+ */
+internal const val CHAT_MESSAGE_TURN_GAP_DP = 20
+
+/**
+ * 相邻两条可见消息之间的垂直间距（dp）：`older` 在上、`newer` 在下。
+ *
+ * 只有「用户消息 → 助手回复」算同一轮，取收紧值；其余（上一轮回复到下一轮
+ * 用户消息、连续同角色、系统/摘要消息等）一律取轮次间距。抽成纯函数便于单测。
+ */
+internal fun chatMessageGapDp(olderRole: ChatRole, newerRole: ChatRole): Int =
+    if (olderRole == ChatRole.USER && newerRole == ChatRole.ASSISTANT) {
+        CHAT_MESSAGE_SAME_TURN_GAP_DP
+    } else {
+        CHAT_MESSAGE_TURN_GAP_DP
+    }
+
 /** 选文档。PDF 单独列出，因为部分文件管理应用不会把 .pdf 归到 text 类型。 */
 
 @Composable
@@ -240,8 +267,7 @@ internal fun MessageList(
                     }
                 }
             },
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     ) {
         // 「此前省略 N 轮」提示条声明在消息**之后**：reverseLayout 下最后
         // 声明的 item 在屏幕顶部（对话开头）——省略的正是开头那些轮次，
@@ -271,8 +297,15 @@ internal fun MessageList(
                 null
             }
             val visibleMessage = if (preview != null) message.copy(content = preview) else message
+            // 反向列表里 index+1 是屏幕上方（更旧）的消息；间距挂在下方的这条
+            // 消息的 top padding 上，形成「旧消息在上、新消息在下」之间的留白。
+            val olderAbove = reversedMessages.getOrNull(index + 1)
+            val gapAbove = olderAbove
+                ?.let { chatMessageGapDp(olderRole = it.role, newerRole = message.role) }
+                ?: 0
             MessageBubble(
                 message = visibleMessage,
+                modifier = Modifier.padding(top = gapAbove.dp),
                 // reverseLayout：index 0 = 对话最后一条（最新）
                 isLastMessage = index == 0,
                 aboveSameRole = aboveSameRole,
@@ -313,7 +346,13 @@ internal fun MessageList(
         }
         if (state.omittedCount > 0) {
             item(key = "omitted-notice", contentType = "notice") {
-                OmittedNoticeRow(state.omittedCount)
+                // 反向下最后声明的 item 在屏幕最上方：padding(bottom) 才是它
+                // 与下方最旧消息之间的间隔（列表不再有统一 spacedBy）。
+                Box(
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    OmittedNoticeRow(state.omittedCount)
+                }
             }
         }
     }

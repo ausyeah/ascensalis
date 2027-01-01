@@ -200,7 +200,7 @@ class ChatToolsTest {
         val screen = readSource("src/main/java/com/mistakebook/ui/chat/ChatScreen.kt")
         assertTrue(
             "对话页必须内嵌 ModalNavigationDrawer（右滑边缘也能开）",
-            screen.contains("ModalNavigationDrawer(") && screen.contains("ModalDrawerSheet {")
+            screen.contains("ModalNavigationDrawer(") && screen.contains("ModalDrawerSheet(")
         )
         assertTrue(
             "左上角必须能开抽屉",
